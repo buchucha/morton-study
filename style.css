@@ -188,7 +188,7 @@ body.hide-en .cue .ko{font-size:15px}
 @media (max-width:860px){
   .split{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .pane-video{border-right:0;border-bottom:1px solid var(--line)}
-  .video-frame{aspect-ratio:16/9}
+  .video-frame{aspect-ratio:16/9;min-height:270px}
   .top-right .progress{width:48px}
   .cue{grid-template-columns:44px 16px 1fr;padding-right:10px}
   .cue .ko{font-size:15px}
