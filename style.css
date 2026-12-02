@@ -311,40 +311,41 @@ body.hide-en .cue .ko{font-size:15.5px}
   /* 드라이브 플레이어 상·하단 컨트롤이 잘리지 않도록 세로를 270px 이상으로. */
   .video-frame{aspect-ratio:auto;height:270px;min-height:270px;max-width:100%}
 
-  .topbar{height:calc(44px + env(safe-area-inset-top,0px));padding:0 6px 0 4px;
+  .topbar{height:calc(42px + env(safe-area-inset-top,0px));padding:0 6px 0 4px;
     padding-top:env(safe-area-inset-top,0px);gap:2px}
   .cur-title{font-size:13px}
   .cur-meta{display:none}
   .progress{width:44px}
   .top-right{gap:6px}
 
-  .video-bar{min-height:32px;padding:2px 6px}
-  .part-btn{height:22px;font-size:11px}
+  .video-bar{min-height:30px;padding:2px 6px}
+  .video-actions .btn-icon{width:26px;height:26px}
+  .part-btn{height:20px;font-size:10.5px;padding:0 7px}
 
-  .subs-bar{padding:6px 8px;gap:5px}
+  .subs-bar{padding:5px 8px;gap:4px}
   .only-touch{display:inline-flex}
-  .subs-tools{position:relative;gap:4px;height:30px}
-  .subs-tools .search{display:none;height:30px;font-size:12.5px}
+  .subs-tools{position:relative;gap:4px;height:28px}
+  .subs-tools .search{display:none;height:28px;font-size:12.5px}
   .subs-tools.is-search .search{display:block;flex:1 1 auto}
   .subs-tools.is-search #enToggle,
   .subs-tools.is-search #bmToggle,
   .subs-tools.is-search .subs-count{display:none}
-  .btn-chip{height:26px;padding:0 8px;font-size:11.5px}
-  .btn-chip .ic{width:13px;height:13px}
-  .done-btn{height:26px}
-  .done-btn .lbl{font-size:11.5px}
-  .sync-bar{gap:3px;height:30px}
-  .btn-sync{height:28px;padding:0 8px;font-size:11.5px;min-width:0}
-  .btn-sync.primary{min-width:74px;gap:5px}
-  .sync-time{font-size:11.5px;min-width:42px;padding:2px 5px}
-  .sync-speed{height:28px;font-size:11px;padding:0 4px}
+  .btn-chip{height:24px;padding:0 8px;font-size:11px}
+  .btn-chip .ic{width:12px;height:12px}
+  .done-btn{height:24px}
+  .done-btn .lbl{font-size:11px}
+  .sync-bar{gap:3px;height:28px}
+  .btn-sync{height:26px;padding:0 8px;font-size:11px;min-width:0}
+  .btn-sync.primary{min-width:70px;gap:5px}
+  .sync-time{font-size:11px;min-width:40px;padding:2px 5px}
+  .sync-speed{height:26px;font-size:10.5px;padding:0 4px}
   #syncScroll{padding:0 8px;font-size:11.5px}
   #syncScroll .ic{display:none}
 
-  .subs{padding:2px 0 72px}
-  .cue{grid-template-columns:38px 12px minmax(0,1fr);gap:7px;padding:8px 10px 8px 8px}
-  .cue .ko{font-size:15.5px;line-height:1.6}
-  .cue .en{font-size:12px;line-height:1.5;margin-top:2px}
+  .subs{padding:0 0 calc(56px + env(safe-area-inset-bottom,0px))}
+  .cue{grid-template-columns:36px 12px minmax(0,1fr);gap:6px;padding:7px 10px 7px 8px}
+  .cue .ko{font-size:15px;line-height:1.58}
+  .cue .en{font-size:11.5px;line-height:1.45;margin-top:2px}
   .cue .star .ic{width:11px;height:11px}
 }
 
