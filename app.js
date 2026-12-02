@@ -144,6 +144,11 @@
   };
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // Lucide 스타일 16px 아이콘 (unicorn 글리프 대신 인라인 SVG)
+  const ICONS = {
+    star: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'
+  };
+
   /* ── 잠금 화면 ─────────────────────────────────────────── */
   const lock = $('lock'), app = $('app'), pwInput = $('pw'), lockMsg = $('lockMsg'), unlockBtn = $('unlockBtn');
 
@@ -253,6 +258,15 @@
       timer = setTimeout(() => { S.query = v; renderSubs(); }, 120);
     });
     $('lessonSearch').addEventListener('input', renderDrawer);
+    // 모바일: 자막 검색창 접기/펼치기
+    $('searchToggle').addEventListener('click', () => {
+      const tools = $('searchToggle').closest('.subs-tools');
+      const open = !tools.classList.contains('is-search');
+      tools.classList.toggle('is-search', open);
+      $('searchToggle').setAttribute('aria-expanded', String(open));
+      if (open) { $('search').focus(); }
+      else if ($('search').value) { $('search').value = ''; S.query = ''; renderSubs(); }
+    });
     // 싱크 컨트롤
     $('syncPlay').addEventListener('click', syncPlayToggle);
     $('syncReset').addEventListener('click', syncReset);
@@ -281,7 +295,13 @@
       else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
       else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
       else if (e.key === 'Escape') {
+        const tools = $('searchToggle').closest('.subs-tools');
         if ($('videoFrame').classList.contains('is-fs')) setFullscreen(false);
+        else if (tools && tools.classList.contains('is-search')) {
+          tools.classList.remove('is-search');
+          $('searchToggle').setAttribute('aria-expanded', 'false');
+          if ($('search').value) { $('search').value = ''; S.query = ''; renderSubs(); }
+        }
         else openDrawer(false);
       }
     });
@@ -292,8 +312,10 @@
   function setFullscreen(on) {
     const frame = $('videoFrame');
     frame.classList.toggle('is-fs', !!on);
-    $('fsBtn').setAttribute('aria-pressed', String(!!on));
-    $('fsBtn').textContent = on ? '⛶ 닫기' : '⛶ 크게 보기';
+    const b = $('fsBtn');
+    b.setAttribute('aria-pressed', String(!!on));
+    b.setAttribute('aria-label', on ? '크게 보기 닫기' : '크게 보기');
+    b.title = on ? '크게 보기 닫기' : '크게 보기';
     $('fsClose').hidden = !on;
     document.body.classList.toggle('fs-lock', !!on);
   }
@@ -360,7 +382,8 @@
     const on = S.lesson && S.done.has(S.lesson.id);
     const b = $('doneBtn');
     b.setAttribute('aria-pressed', String(!!on));
-    b.textContent = on ? '✓ 완료됨' : '✓ 완료';
+    const lbl = b.querySelector('.lbl');
+    if (lbl) lbl.textContent = on ? '완료됨' : '완료';
   }
 
   function toggleDone() {
@@ -378,6 +401,9 @@
     syncStop(true);
     $('search').value = '';
     $('search').disabled = !l.cues || !l.cues.length;
+    const toolsBox = $('searchToggle').closest('.subs-tools');
+    if (toolsBox) toolsBox.classList.remove('is-search');
+    $('searchToggle').setAttribute('aria-expanded', 'false');
     $('bmToggle').setAttribute('aria-pressed', 'false');
     save(LS.last, id);
 
@@ -539,7 +565,8 @@
     $('syncSpeed').disabled = !hasCues;
     $('syncScroll').disabled = !hasCues;
     play.setAttribute('aria-pressed', String(SYNC.running));
-    play.textContent = SYNC.running ? '\u23f8 일시정지' : '\u25b6 싱크 시작';
+    const playLbl = play.querySelector('.lbl');
+    if (playLbl) playLbl.textContent = SYNC.running ? '일시정지' : '싱크 시작';
     $('syncBar').classList.toggle('is-live', SYNC.running);
     const t = syncElapsed();
     const sec = Math.floor(t);
@@ -661,7 +688,10 @@
       if (myBm.has(i)) row.classList.add('bookmarked');
       row.dataset.i = String(i);
       const ts = el('div', 't', fmt(t));
-      const star = el('div', 'star', '★');
+      const star = el('div', 'star');
+      star.innerHTML = ICONS.star;
+      star.setAttribute('role', 'button');
+      star.setAttribute('aria-label', myBm.has(i) ? '북마크 해제' : '북마크');
       star.addEventListener('click', (ev) => { ev.stopPropagation(); toggleBookmark(i); });
       const txt = el('div', 'txt');
       const koEl = el('div', 'ko');
@@ -728,6 +758,8 @@
     save(LS.bm, S.bm);
     const row = $('subs').querySelector(`.cue[data-i="${i}"]`);
     if (row) row.classList.toggle('bookmarked', arr.has(i));
+    const star = row && row.querySelector('.star');
+    if (star) star.setAttribute('aria-label', arr.has(i) ? '북마크 해제' : '북마크');
     if (S.bmOnly) renderSubs();
   }
 })();

@@ -5,15 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#09090b">
+<meta name="color-scheme" content="dark">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
 <!-- ── 잠금 화면 ─────────────────────────────────────────── -->
 <div id="lock" class="lock">
   <form class="lock-card" id="lockForm" autocomplete="off">
-    <div class="lock-badge">MV</div>
+    <div class="lock-badge">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </div>
     <h1>Morten Vet Dentistry</h1>
     <p class="lock-sub">발치 · 피판 학습 노트<br>비밀번호를 입력하면 열립니다.</p>
     <input id="pw" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password"
@@ -28,7 +32,9 @@
 <div id="app" class="app" hidden>
 
   <header class="topbar">
-    <button id="drawerBtn" class="icon-btn" aria-label="레슨 목록">☰</button>
+    <button id="drawerBtn" class="btn-icon" type="button" aria-label="레슨 목록" title="레슨 목록">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
     <div class="top-title">
       <div id="curTitle" class="cur-title">레슨을 선택하세요</div>
       <div id="curMeta" class="cur-meta"></div>
@@ -36,9 +42,12 @@
     <div class="top-right">
       <div class="progress-wrap" title="학습 완료">
         <div class="progress"><div id="progBar" class="progress-bar"></div></div>
-        <span id="progTxt">0/53</span>
+        <span id="progTxt" class="prog-txt">0/53</span>
       </div>
-      <button id="doneBtn" class="chip-btn" aria-pressed="false">✓ 완료</button>
+      <button id="doneBtn" class="btn-chip done-btn" type="button" aria-pressed="false">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+        <span class="lbl">완료</span>
+      </button>
     </div>
   </header>
 
@@ -51,12 +60,24 @@
         </div>
         <iframe id="video" title="강의 영상" allow="autoplay; fullscreen"
                 allowfullscreen referrerpolicy="no-referrer"></iframe>
-        <button id="fsClose" class="fs-close" type="button" aria-label="크게 보기 닫기" hidden>✕ 닫기</button>
+        <button id="fsClose" class="fs-close" type="button" aria-label="크게 보기 닫기" hidden>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          <span>닫기</span>
+        </button>
       </div>
       <div class="video-bar">
         <div id="parts" class="parts"></div>
-        <button id="fsBtn" class="ghost-link fs-toggle" type="button" aria-pressed="false">⛶ 크게 보기</button>
-        <a id="openTab" class="ghost-link" href="#" target="_blank" rel="noopener noreferrer">새 탭 ↗</a>
+        <div class="video-actions">
+          <button id="fsBtn" class="btn-icon sm fs-toggle" type="button" aria-pressed="false"
+                  aria-label="크게 보기" title="크게 보기">
+            <svg class="ic ic-max" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+            <svg class="ic ic-min" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg>
+          </button>
+          <a id="openTab" class="btn-icon sm" href="#" target="_blank" rel="noopener noreferrer"
+             aria-label="새 탭에서 열기" title="새 탭에서 열기">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+          </a>
+        </div>
       </div>
       <div id="lessonNote" class="lesson-note" hidden></div>
     </section>
@@ -65,15 +86,30 @@
     <section class="pane pane-subs">
       <div class="subs-bar">
         <div class="subs-tools">
+          <button id="searchToggle" class="btn-icon sm only-touch" type="button"
+                  aria-label="자막 검색" aria-expanded="false" title="자막 검색">
+            <svg class="ic ic-search" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg class="ic ic-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
           <input id="search" class="search" type="search" placeholder="자막 검색 (한/영)" autocomplete="off">
-          <button id="enToggle" class="chip-btn" aria-pressed="true">영문</button>
-          <button id="bmToggle" class="chip-btn" aria-pressed="false">★ 북마크</button>
+          <button id="enToggle" class="btn-chip" type="button" aria-pressed="true">영문</button>
+          <button id="bmToggle" class="btn-chip" type="button" aria-pressed="false" title="북마크한 줄만 보기">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            <span>북마크</span>
+          </button>
+          <div id="subsCount" class="subs-count"></div>
         </div>
         <div class="sync-bar" id="syncBar" data-ver="sync4" role="group" aria-label="자막 싱크">
-          <button id="syncPlay" class="sync-btn primary" type="button" aria-pressed="false"
-                  title="자막 싱크 타이머 시작 / 일시정지">▶ 싱크 시작</button>
-          <button id="syncReset" class="sync-btn icon" type="button"
-                  title="현재 파트 시작 시각으로 초기화" aria-label="현재 파트 시작으로 리셋">↺</button>
+          <button id="syncPlay" class="btn-sync primary" type="button" aria-pressed="false"
+                  title="자막 싱크 타이머 시작 / 일시정지">
+            <svg class="ic ic-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7 4 20 12 7 20" fill="currentColor" stroke="none"/></svg>
+            <svg class="ic ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></svg>
+            <span class="lbl">싱크 시작</span>
+          </button>
+          <button id="syncReset" class="btn-icon sm" type="button"
+                  title="현재 파트 시작 시각으로 초기화" aria-label="현재 파트 시작으로 리셋">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
           <span id="syncTime" class="sync-time" title="경과 시간" aria-live="off">00:00</span>
           <select id="syncSpeed" class="sync-speed" title="타이머 배속" aria-label="타이머 배속">
             <option value="0.75">0.75x</option>
@@ -82,10 +118,12 @@
             <option value="1.5">1.5x</option>
             <option value="2">2.0x</option>
           </select>
-          <button id="syncScroll" class="chip-btn" type="button" aria-pressed="true"
-                  title="활성 자막 줄을 패널 맨 위로 자동 스크롤">자동 스크롤</button>
+          <button id="syncScroll" class="btn-chip" type="button" aria-pressed="true"
+                  title="활성 자막 줄을 패널 맨 위로 자동 스크롤">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>
+            <span>자동 스크롤</span>
+          </button>
         </div>
-        <div id="subsCount" class="subs-count"></div>
       </div>
       <div id="subs" class="subs" tabindex="0"></div>
       <div id="textLesson" class="text-lesson" hidden></div>
@@ -99,20 +137,22 @@
         <div class="drawer-title">커리큘럼</div>
         <div class="drawer-sub">Morten Vet Dentistry · 53 lessons</div>
       </div>
-      <button id="drawerClose" class="icon-btn" aria-label="닫기">✕</button>
+      <button id="drawerClose" class="btn-icon sm" type="button" aria-label="닫기">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
     <div class="drawer-search">
       <input id="lessonSearch" class="search" type="search" placeholder="레슨 제목 검색" autocomplete="off">
     </div>
     <nav id="lessonList" class="lesson-list"></nav>
     <div class="drawer-foot">
-      <button id="resetBtn" class="ghost-btn">학습 진도 초기화</button>
-      <button id="lockBtn" class="ghost-btn">잠그기</button>
+      <button id="resetBtn" class="ghost-btn" type="button">학습 진도 초기화</button>
+      <button id="lockBtn" class="ghost-btn" type="button">잠그기</button>
     </div>
   </div>
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
