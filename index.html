@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Morten · 동물치과 발치 학습</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ── 잠금 화면 ─────────────────────────────────────────── -->
+<div id="lock" class="lock">
+  <form class="lock-card" id="lockForm" autocomplete="off">
+    <div class="lock-badge">MV</div>
+    <h1>Morten Vet Dentistry</h1>
+    <p class="lock-sub">발치 · 피판 학습 노트<br>비밀번호를 입력하면 열립니다.</p>
+    <input id="pw" type="password" inputmode="text" autocomplete="current-password"
+           placeholder="비밀번호" spellcheck="false" autofocus>
+    <button id="unlockBtn" type="submit">열기</button>
+    <p id="lockMsg" class="lock-msg" role="status"></p>
+    <p class="lock-foot">이 페이지는 암호화된 학습 자료입니다.<br>영상은 본인 Google 계정으로만 재생됩니다.</p>
+  </form>
+</div>
+
+<!-- ── 앱 ────────────────────────────────────────────────── -->
+<div id="app" class="app" hidden>
+
+  <header class="topbar">
+    <button id="drawerBtn" class="icon-btn" aria-label="레슨 목록">☰</button>
+    <div class="top-title">
+      <div id="curTitle" class="cur-title">레슨을 선택하세요</div>
+      <div id="curMeta" class="cur-meta"></div>
+    </div>
+    <div class="top-right">
+      <div class="progress-wrap" title="학습 완료">
+        <div class="progress"><div id="progBar" class="progress-bar"></div></div>
+        <span id="progTxt">0/53</span>
+      </div>
+      <button id="doneBtn" class="chip-btn" aria-pressed="false">✓ 완료</button>
+    </div>
+  </header>
+
+  <main class="split">
+    <!-- 영상 -->
+    <section class="pane pane-video">
+      <div class="video-frame" id="videoFrame">
+        <div class="video-empty" id="videoEmpty">
+          <p>왼쪽 목록에서 레슨을 고르면<br>여기에 영상이 나타납니다.</p>
+        </div>
+        <iframe id="video" title="강의 영상" allow="autoplay; fullscreen"
+                allowfullscreen referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="video-bar">
+        <div id="parts" class="parts"></div>
+        <a id="openTab" class="ghost-link" href="#" target="_blank" rel="noopener noreferrer">새 탭 ↗</a>
+      </div>
+      <div id="lessonNote" class="lesson-note" hidden></div>
+    </section>
+
+    <!-- 자막 -->
+    <section class="pane pane-subs">
+      <div class="subs-bar">
+        <div class="subs-tools">
+          <input id="search" class="search" type="search" placeholder="자막 검색 (한/영)" autocomplete="off">
+          <button id="enToggle" class="chip-btn" aria-pressed="true">영문</button>
+          <button id="bmToggle" class="chip-btn" aria-pressed="false">★ 북마크</button>
+        </div>
+        <div id="subsCount" class="subs-count"></div>
+      </div>
+      <div id="subs" class="subs" tabindex="0"></div>
+      <div id="textLesson" class="text-lesson" hidden></div>
+    </section>
+  </main>
+
+  <!-- 드로어 -->
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title">커리큘럼</div>
+        <div class="drawer-sub">Morten Vet Dentistry · 53 lessons</div>
+      </div>
+      <button id="drawerClose" class="icon-btn" aria-label="닫기">✕</button>
+    </div>
+    <div class="drawer-search">
+      <input id="lessonSearch" class="search" type="search" placeholder="레슨 제목 검색" autocomplete="off">
+    </div>
+    <nav id="lessonList" class="lesson-list"></nav>
+    <div class="drawer-foot">
+      <button id="resetBtn" class="ghost-btn">학습 진도 초기화</button>
+      <button id="lockBtn" class="ghost-btn">잠그기</button>
+    </div>
+  </div>
+  <div id="scrim" class="scrim" hidden></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

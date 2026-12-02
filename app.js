@@ -1,0 +1,400 @@
+/* Morten 발치 학습 노트 — encrypted client-side app */
+(() => {
+  'use strict';
+
+  /* ── 암호 해제 ─────────────────────────────────────────── */
+  const MAGIC = 'MRS1';
+  const ITER = 250000;
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function decryptBundle(pw) {
+    const res = await fetch('data.enc', { cache: 'no-store' });
+    if (!res.ok) throw new Error('데이터 파일을 불러오지 못했습니다.');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const magic = new TextDecoder().decode(buf.slice(0, 4));
+    if (magic !== MAGIC) throw new Error('데이터 형식이 올바르지 않습니다.');
+    const salt = buf.slice(4, 20);
+    const iv = buf.slice(20, 32);
+    const ct = buf.slice(32);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    let plain;
+    try {
+      plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    } catch (e) {
+      const err = new Error('비밀번호가 맞지 않습니다.');
+      err.code = 'BADPW';
+      throw err;
+    }
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  /* ── 저장소 ────────────────────────────────────────────── */
+  const LS = {
+    done: 'morton.done.v1',
+    bm: 'morton.bookmarks.v1',
+    prefs: 'morton.prefs.v1',
+    last: 'morton.lastLesson.v1'
+  };
+  const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+  /* ── 상태 ──────────────────────────────────────────────── */
+  const S = {
+    data: null,
+    lesson: null,
+    active: -1,
+    done: new Set(load(LS.done, [])),
+    bm: load(LS.bm, {}),
+    prefs: Object.assign({ showEn: true }, load(LS.prefs, {})),
+    part: 0,
+    query: '',
+    bmOnly: false
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const fmt = (s) => {
+    s = Math.max(0, Math.round(s || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
+  };
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ── 잠금 화면 ─────────────────────────────────────────── */
+  const lock = $('lock'), app = $('app'), pwInput = $('pw'), lockMsg = $('lockMsg'), unlockBtn = $('unlockBtn');
+
+  async function tryUnlock(pw) {
+    unlockBtn.disabled = true;
+    lockMsg.textContent = '여는 중…';
+    try {
+      S.data = await decryptBundle(pw);
+      lockMsg.textContent = '';
+      lock.hidden = true;
+      app.hidden = false;
+      boot();
+    } catch (e) {
+      lockMsg.textContent = e.code === 'BADPW' ? '비밀번호가 맞지 않습니다.' : (e.message || '열지 못했습니다.');
+      pwInput.select();
+    } finally {
+      unlockBtn.disabled = false;
+    }
+  }
+
+  $('lockForm').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const pw = pwInput.value;
+    if (pw) tryUnlock(pw);
+  });
+
+  $('lockBtn').addEventListener('click', () => {
+    S.data = null; S.lesson = null;
+    app.hidden = true; lock.hidden = false;
+    pwInput.value = ''; lockMsg.textContent = '';
+    pwInput.focus();
+  });
+
+  /* ── 부팅 ──────────────────────────────────────────────── */
+  function boot() {
+    document.body.classList.toggle('hide-en', !S.prefs.showEn);
+    $('enToggle').setAttribute('aria-pressed', String(S.prefs.showEn));
+    renderDrawer();
+    updateProgress();
+    bindOnce();
+    const last = load(LS.last, null);
+    const first = S.data.lessons[0];
+    const target = (last && S.data.lessons.find((l) => l.id === last)) || first;
+    if (target) selectLesson(target.id);
+  }
+
+  let bound = false;
+  function bindOnce() {
+    if (bound) return;
+    bound = true;
+    $('drawerBtn').addEventListener('click', () => openDrawer(true));
+    $('drawerClose').addEventListener('click', () => openDrawer(false));
+    $('scrim').addEventListener('click', () => openDrawer(false));
+    $('doneBtn').addEventListener('click', toggleDone);
+    $('enToggle').addEventListener('click', () => {
+      S.prefs.showEn = !S.prefs.showEn;
+      document.body.classList.toggle('hide-en', !S.prefs.showEn);
+      $('enToggle').setAttribute('aria-pressed', String(S.prefs.showEn));
+      save(LS.prefs, S.prefs);
+    });
+    $('bmToggle').addEventListener('click', () => {
+      S.bmOnly = !S.bmOnly;
+      $('bmToggle').setAttribute('aria-pressed', String(S.bmOnly));
+      renderSubs();
+    });
+    let timer = null;
+    $('search').addEventListener('input', (e) => {
+      clearTimeout(timer);
+      const v = e.target.value.trim();
+      timer = setTimeout(() => { S.query = v; renderSubs(); }, 120);
+    });
+    $('lessonSearch').addEventListener('input', renderDrawer);
+    $('resetBtn').addEventListener('click', () => {
+      if (!confirm('학습 완료 표시를 모두 지울까요? (북마크는 그대로 남습니다)')) return;
+      S.done.clear(); save(LS.done, []); renderDrawer(); updateProgress(); syncDoneBtn();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (app.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepCue(1); }
+      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepCue(-1); }
+      else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
+      else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
+      else if (e.key === 'Escape') { openDrawer(false); }
+    });
+  }
+
+  /* ── 드로어 ────────────────────────────────────────────── */
+  function openDrawer(open) {
+    $('drawer').hidden = !open;
+    $('scrim').hidden = !open;
+    if (open) $('lessonSearch').focus();
+  }
+
+  function renderDrawer() {
+    const q = ($('lessonSearch').value || '').trim().toLowerCase();
+    const list = $('lessonList');
+    list.textContent = '';
+    const byId = new Map(S.data.lessons.map((l) => [l.id, l]));
+    S.data.courses.forEach((c) => {
+      const lessonsOfCourse = c.modules.flatMap((m) => m.lessons.map((id) => byId.get(id))).filter(Boolean);
+      const visible = lessonsOfCourse.filter((l) => !q || (l.title + ' ' + (l.titleKo || '') + ' ' + l.no).toLowerCase().includes(q));
+      if (q && !visible.length) return;
+      list.appendChild(el('div', 'course-h', c.titleKo || c.title));
+      c.modules.forEach((m) => {
+        const items = m.lessons.map((id) => byId.get(id)).filter(Boolean)
+          .filter((l) => !q || (l.title + ' ' + (l.titleKo || '') + ' ' + l.no).toLowerCase().includes(q));
+        if (!items.length) return;
+        list.appendChild(el('div', 'mod-h', m.titleKo || m.title));
+        items.forEach((l) => {
+          const row = el('div', 'lesson');
+          if (S.lesson && l.id === S.lesson.id) row.classList.add('current');
+          if (S.done.has(l.id)) row.classList.add('done');
+          row.appendChild(el('span', 'no', l.no));
+          const nm = el('span', 'nm');
+          nm.appendChild(document.createTextNode(l.titleKo || l.title));
+          const sub = el('small', null, l.title);
+          nm.appendChild(sub);
+          row.appendChild(nm);
+          const tick = el('span', 'tick', '✓');
+          tick.title = '학습 완료';
+          tick.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (S.done.has(l.id)) S.done.delete(l.id); else S.done.add(l.id);
+            save(LS.done, [...S.done]);
+            row.classList.toggle('done');
+            updateProgress(); syncDoneBtn(); renderDrawer();
+          });
+          row.appendChild(tick);
+          row.addEventListener('click', () => { selectLesson(l.id); openDrawer(false); });
+          list.appendChild(row);
+        });
+      });
+    });
+  }
+
+  function updateProgress() {
+    const total = S.data.lessons.length;
+    const n = S.lessons_done_count ? 0 : 0;
+    let cnt = 0;
+    S.data.lessons.forEach((l) => { if (S.done.has(l.id)) cnt++; });
+    $('progTxt').textContent = `${cnt}/${total}`;
+    $('progBar').style.width = `${(cnt / total) * 100}%`;
+  }
+
+  function syncDoneBtn() {
+    const on = S.lesson && S.done.has(S.lesson.id);
+    const b = $('doneBtn');
+    b.setAttribute('aria-pressed', String(!!on));
+    b.textContent = on ? '✓ 완료됨' : '✓ 완료';
+  }
+
+  function toggleDone() {
+    if (!S.lesson) return;
+    if (S.done.has(S.lesson.id)) S.done.delete(S.lesson.id); else S.done.add(S.lesson.id);
+    save(LS.done, [...S.done]);
+    updateProgress(); syncDoneBtn(); renderDrawer();
+  }
+
+  /* ── 레슨 선택 ─────────────────────────────────────────── */
+  function selectLesson(id) {
+    const l = S.data.lessons.find((x) => x.id === id);
+    if (!l) return;
+    S.lesson = l; S.active = -1; S.query = ''; S.bmOnly = false; S.part = 0;
+    $('search').value = '';
+    $('search').disabled = !l.cues || !l.cues.length;
+    $('bmToggle').setAttribute('aria-pressed', 'false');
+    save(LS.last, id);
+
+    $('curTitle').textContent = `${l.no}. ${l.titleKo || l.title}`;
+    const bits = [];
+    if (l.courseKo) bits.push(l.courseKo);
+    if (l.dur) bits.push(`영상 ${fmt(l.dur)}`);
+    if (l.cues && l.cues.length) bits.push(`자막 ${l.cues.length}줄`);
+    $('curMeta').textContent = bits.join(' · ');
+    syncDoneBtn();
+
+    // 영상
+    const frame = $('videoFrame'), iframe = $('video');
+    const parts = l.parts || [];
+    if (parts.length) {
+      frame.classList.add('has-video');
+      setPart(0);
+    } else {
+      frame.classList.remove('has-video');
+      iframe.removeAttribute('src');
+      $('parts').textContent = '';
+      $('openTab').hidden = true;
+    }
+    $('openTab').hidden = !parts.length;
+
+    // 텍스트 레슨
+    const tl = $('textLesson'), subs = $('subs');
+    if (l.textHtml) {
+      tl.innerHTML = l.textHtml;
+      tl.hidden = false; subs.hidden = true;
+      $('search').disabled = true;
+    } else {
+      tl.hidden = true; tl.textContent = ''; subs.hidden = false;
+      renderSubs();
+    }
+    $('subs').scrollTop = 0;
+    renderDrawer();
+  }
+
+  function setPart(i) {
+    const l = S.lesson; if (!l || !l.parts || !l.parts.length) return;
+    i = Math.max(0, Math.min(l.parts.length - 1, i));
+    S.part = i;
+    const p = l.parts[i];
+    $('video').src = `https://drive.google.com/file/d/${p.id}/preview`;
+    $('openTab').href = `https://drive.google.com/file/d/${p.id}/view`;
+    const box = $('parts');
+    box.textContent = '';
+    l.parts.forEach((pp, k) => {
+      const b = el('button', 'part-btn', l.parts.length > 1 ? `${k + 1}부 · ${fmt(pp.dur)}` : `영상 · ${fmt(pp.dur)}`);
+      if (k === i) b.classList.add('active');
+      b.addEventListener('click', () => setPart(k));
+      box.appendChild(b);
+    });
+  }
+
+  /* ── 자막 ──────────────────────────────────────────────── */
+  function partOfTime(t) {
+    const l = S.lesson;
+    if (!l || !l.parts || l.parts.length < 2 || !l.partEdges) return 0;
+    let k = 0;
+    for (let i = 0; i < l.partEdges.length; i++) if (t >= l.partEdges[i]) k = i;
+    return k;
+  }
+
+  function renderSubs() {
+    const l = S.lesson, box = $('subs');
+    box.textContent = '';
+    if (!l) return;
+    if (!l.cues || !l.cues.length) {
+      box.appendChild(el('div', 'empty-subs', '이 레슨에는 자막이 없습니다.'));
+      $('subsCount').textContent = '';
+      return;
+    }
+    const q = S.query.toLowerCase();
+    const myBm = new Set(S.bm[l.id] || []);
+    let shown = 0;
+    const edges = l.partEdges || [];
+    l.cues.forEach((c, i) => {
+      const [t, ko, en] = c;
+      if (S.bmOnly && !myBm.has(i)) return;
+      if (q && !(ko.toLowerCase().includes(q) || (en || '').toLowerCase().includes(q))) return;
+      // 파트 경계 표시
+      if (edges.length && edges.includes(t) && !q && !S.bmOnly) {
+        const pi = edges.indexOf(t) + 1;
+        box.appendChild(el('div', 'part-div', `── ${pi + 1}부 시작 · ${fmt(t)} ──`));
+      }
+      const row = el('div', 'cue');
+      if (i === S.active) row.classList.add('active');
+      if (myBm.has(i)) row.classList.add('bookmarked');
+      row.dataset.i = String(i);
+      const ts = el('div', 't', fmt(t));
+      const star = el('div', 'star', '★');
+      star.addEventListener('click', (ev) => { ev.stopPropagation(); toggleBookmark(i); });
+      const txt = el('div', 'txt');
+      const koEl = el('div', 'ko');
+      koEl.innerHTML = q ? highlight(ko, q) : esc(ko);
+      txt.appendChild(koEl);
+      if (en) {
+        const enEl = el('div', 'en');
+        enEl.innerHTML = q ? highlight(en, q) : esc(en);
+        txt.appendChild(enEl);
+      }
+      row.appendChild(ts); row.appendChild(star); row.appendChild(txt);
+      row.addEventListener('click', () => activate(i, true));
+      box.appendChild(row);
+      shown++;
+    });
+    if (!shown) box.appendChild(el('div', 'empty-subs', S.bmOnly ? '북마크한 줄이 없습니다.' : '검색 결과가 없습니다.'));
+    $('subsCount').textContent = (S.query || S.bmOnly)
+      ? `${shown} / ${l.cues.length}줄`
+      : `${l.cues.length}줄`;
+  }
+
+  function highlight(text, q) {
+    const safe = esc(text);
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    return safe.replace(re, (m) => `<mark>${m}</mark>`);
+  }
+
+  function activate(i, scroll) {
+    const l = S.lesson; if (!l || !l.cues || !l.cues[i]) return;
+    S.active = i;
+    const box = $('subs');
+    box.querySelectorAll('.cue.active').forEach((n) => n.classList.remove('active'));
+    const row = box.querySelector(`.cue[data-i="${i}"]`);
+    if (row) {
+      row.classList.add('active');
+      if (scroll) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    const k = partOfTime(l.cues[i][0]);
+    if (l.parts && l.parts.length > 1 && k !== S.part) setPart(k);
+  }
+
+  function stepCue(d) {
+    const l = S.lesson; if (!l || !l.cues) return;
+    let i = S.active + d;
+    if (i < 0) i = 0;
+    if (i >= l.cues.length) i = l.cues.length - 1;
+    if (S.query || S.bmOnly) {
+      // 보이는 줄 중에서 이동
+      const visible = [...$('subs').querySelectorAll('.cue')].map((n) => +n.dataset.i);
+      if (!visible.length) return;
+      const at = visible.indexOf(S.active);
+      const next = at < 0 ? visible[0] : visible[Math.min(visible.length - 1, Math.max(0, at + d))];
+      activate(next, true);
+      return;
+    }
+    activate(i, true);
+  }
+
+  function toggleBookmark(i) {
+    const l = S.lesson; if (!l) return;
+    const arr = new Set(S.bm[l.id] || []);
+    if (arr.has(i)) arr.delete(i); else arr.add(i);
+    S.bm[l.id] = [...arr].sort((a, b) => a - b);
+    save(LS.bm, S.bm);
+    const row = $('subs').querySelector(`.cue[data-i="${i}"]`);
+    if (row) row.classList.toggle('bookmarked', arr.has(i));
+    if (S.bmOnly) renderSubs();
+  }
+})();
