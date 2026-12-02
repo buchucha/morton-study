@@ -416,6 +416,19 @@
     if (l.dur) bits.push(`영상 ${fmt(l.dur)}`);
     if (l.cues && l.cues.length) bits.push(`자막 ${l.cues.length}줄`);
     $('curMeta').textContent = bits.join(' · ');
+
+    // 데스크톱용 레슨 정보 패널
+    if ($('liKicker')) {
+      $('liKicker').textContent = l.courseKo || l.course || 'Morten Vet Dentistry';
+      $('liTitle').textContent = l.titleKo || l.title;
+      $('liSub').textContent = l.titleKo && l.titleKo !== l.title ? l.title : '';
+      const facts = [];
+      facts.push(`${l.no}강`);
+      if (l.parts && l.parts.length > 1) facts.push(`${l.parts.length}부`);
+      if (l.dur) facts.push(fmt(l.dur));
+      if (l.cues && l.cues.length) facts.push(`자막 ${l.cues.length}줄`);
+      $('liFacts').textContent = facts.join(' · ');
+    }
     syncDoneBtn();
 
     // 영상
