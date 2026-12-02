@@ -129,7 +129,7 @@ h1,h2,h3,p{margin:0}
 /* ── 분할 ─────────────────────────────────────────────── */
 .split{flex:1 1 auto;display:grid;grid-template-columns:minmax(340px,52%) minmax(0,1fr);min-height:0}
 .pane{min-height:0;min-width:0;display:flex;flex-direction:column}
-.pane-video{background:var(--bg);border-right:1px solid var(--border)}
+.pane-video{background:var(--bg);align-self:start}
 .video-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
 .video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none}
 .video-frame.has-video iframe{display:block}
@@ -167,11 +167,11 @@ body.fs-lock{overflow:hidden}
   border-bottom:1px solid var(--border)}
 
 /* ── 자막 패널 ───────────────────────────────────────── */
-.pane-subs{background:var(--bg)}
+.pane-subs{background:var(--bg);border-left:1px solid var(--border)}
 .subs-bar{z-index:5;background:var(--bg);border-bottom:1px solid var(--border);
   padding:8px 10px;display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
 .subs-tools{display:flex;align-items:center;gap:6px;min-width:0}
-.search{flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border-radius:var(--r);
+.search{flex:1 1 auto;min-width:0;max-width:420px;height:32px;padding:0 10px;border-radius:var(--r);
   border:1px solid var(--border);background:var(--card);color:var(--fg);
   font-size:12.5px;outline:none;transition:border-color .15s,box-shadow .15s}
 .search::placeholder{color:var(--fg-4)}
@@ -306,7 +306,8 @@ body.hide-en .cue .ko{font-size:15.5px}
 
 @media (max-width:860px){
   .split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .pane-video{border-right:0;border-bottom:1px solid var(--border)}
+  .pane-video{border-right:0;border-bottom:1px solid var(--border);align-self:stretch}
+  .pane-subs{border-left:0}
   /* 드라이브 플레이어 상·하단 컨트롤이 잘리지 않도록 세로를 270px 이상으로. */
   .video-frame{aspect-ratio:auto;height:270px;min-height:270px;max-width:100%}
 
