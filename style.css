@@ -186,9 +186,12 @@ body.hide-en .cue .ko{font-size:15px}
 
 /* ── 모바일 ── */
 @media (max-width:860px){
-  .split{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .pane{min-width:0}
   .pane-video{border-right:0;border-bottom:1px solid var(--line)}
-  .video-frame{aspect-ratio:16/9;min-height:270px}
+  /* 드라이브 플레이어 상·하단 컨트롤이 잘리지 않도록 세로를 270px 이상으로.
+     minmax(0,1fr) 트랙과 함께라서 가로 스크롤이 생기지 않는다. */
+  .video-frame{aspect-ratio:16/9;min-height:270px;max-width:100%}
   .top-right .progress{width:48px}
   .cue{grid-template-columns:44px 16px 1fr;padding-right:10px}
   .cue .ko{font-size:15px}
