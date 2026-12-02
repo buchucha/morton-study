@@ -314,14 +314,20 @@
     const myBm = new Set(S.bm[l.id] || []);
     let shown = 0;
     const edges = l.partEdges || [];
+    // 파트 경계가 되는 첫 큐 인덱스 계산
+    const edgeIdx = new Map();
+    edges.forEach((t, k) => {
+      const idx = l.cues.findIndex((c) => c[0] >= t);
+      if (idx > 0) edgeIdx.set(idx, { part: k + 2, t: l.cues[idx][0] });
+    });
     l.cues.forEach((c, i) => {
       const [t, ko, en] = c;
       if (S.bmOnly && !myBm.has(i)) return;
       if (q && !(ko.toLowerCase().includes(q) || (en || '').toLowerCase().includes(q))) return;
       // 파트 경계 표시
-      if (edges.length && edges.includes(t) && !q && !S.bmOnly) {
-        const pi = edges.indexOf(t) + 1;
-        box.appendChild(el('div', 'part-div', `── ${pi + 1}부 시작 · ${fmt(t)} ──`));
+      if (edgeIdx.has(i) && !q && !S.bmOnly) {
+        const e = edgeIdx.get(i);
+        box.appendChild(el('div', 'part-div', `── ${e.part}부 시작 · ${fmt(e.t)} ──`));
       }
       const row = el('div', 'cue');
       if (i === S.active) row.classList.add('active');
