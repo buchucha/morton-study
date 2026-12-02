@@ -267,8 +267,11 @@
       tl.innerHTML = l.textHtml;
       tl.hidden = false; subs.hidden = true;
       $('search').disabled = true;
+      const c = $('subsCount'); if (c) c.textContent = '텍스트 레슨';
+      const ph = $('videoEmpty'); if (ph) ph.innerHTML = '<p>이 레슨은 영상이 없는<br>텍스트 레슨입니다.</p>';
     } else {
       tl.hidden = true; tl.textContent = ''; subs.hidden = false;
+      const ph = $('videoEmpty'); if (ph) ph.innerHTML = '<p>왼쪽 목록에서 레슨을 고르면<br>여기에 영상이 나타납니다.</p>';
       renderSubs();
     }
     $('subs').scrollTop = 0;
