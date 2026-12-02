@@ -330,7 +330,7 @@
     l.parts.forEach((pp, k) => {
       const b = el('button', 'part-btn', l.parts.length > 1 ? `${k + 1}부 · ${fmt(pp.dur)}` : `영상 · ${fmt(pp.dur)}`);
       if (k === i) b.classList.add('active');
-      b.addEventListener('click', () => { setPart(k); jumpToPart(k); });
+      b.addEventListener('click', () => jumpToPart(k));
       box.appendChild(b);
     });
   }
@@ -412,14 +412,17 @@
     const i = cueIndexAt(syncElapsed());
     if (i === SYNC.active && !force) return;
     SYNC.active = i;
-    S.active = i;
-    paintActive(i, i >= 0 && SYNC.autoScroll ? 'top' : null);
-    // 파트 경계를 넘어가면 그 파트 영상으로 넘기되 타이머 시각은 유지
+    // 파트는 타이머 시각 기준으로 판단 — 파트 경계를 넘으면 그 파트 영상으로 전환
     const l = S.lesson;
-    if (i >= 0 && l && l.parts && l.parts.length > 1) {
-      const k = partOfTime(l.cues[i][0]);
-      if (k !== S.part) setPart(k);
+    const multi = !!(l && l.parts && l.parts.length > 1);
+    if (multi) {
+      const kp = partOfTime(syncElapsed());
+      if (kp !== S.part) setPart(kp);
     }
+    // 지금 보고 있는 파트에 속하지 않는 줄(이전 파트 꼬리)은 하이라이트하지 않음
+    const show = i >= 0 && (!multi || partOfTime(cues[i][0]) === S.part) ? i : -1;
+    S.active = show;
+    paintActive(show, show >= 0 && SYNC.autoScroll ? 'top' : null);
   }
 
   function updateSyncUI() {
@@ -509,6 +512,13 @@
 
   // 파트 버튼 → 그 파트 경계 시각으로 타이머 이동
   function jumpToPart(k) {
+    const l = S.lesson;
+    if (!l || !l.parts || !l.parts.length) return;
+    k = Math.max(0, Math.min(l.parts.length - 1, k));
+    SYNC.active = -1;
+    S.active = -1;
+    paintActive(-1);
+    setPart(k);
     setElapsed(partStart(k));
     syncApply(true);
     updateSyncUI();
