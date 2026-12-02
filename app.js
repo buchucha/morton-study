@@ -60,6 +60,22 @@
     bmOnly: false
   };
 
+  /* ── 싱크 타이머 ────────────────────────────────────────── */
+  const SYNC = {
+    running: false,
+    base: 0,          // 일시정지/시작 시점의 경과 초
+    t0: 0,            // 그 시점의 performance.now()
+    speed: 1,
+    raf: 0,
+    autoScroll: true,
+    active: -1,
+    shownSec: -1
+  };
+  const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const syncElapsed = () => SYNC.running
+    ? SYNC.base + (nowMs() - SYNC.t0) / 1000 * SYNC.speed
+    : SYNC.base;
+
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
@@ -97,6 +113,7 @@
   });
 
   $('lockBtn').addEventListener('click', () => {
+    syncStop(true);
     S.data = null; S.lesson = null;
     app.hidden = true; lock.hidden = false;
     pwInput.value = ''; lockMsg.textContent = '';
@@ -107,6 +124,12 @@
   function boot() {
     document.body.classList.toggle('hide-en', !S.prefs.showEn);
     $('enToggle').setAttribute('aria-pressed', String(S.prefs.showEn));
+    if (S.prefs.syncSpeed) {
+      SYNC.speed = Number(S.prefs.syncSpeed) || 1;
+      $('syncSpeed').value = String(SYNC.speed);
+    }
+    if (S.prefs.syncAutoscroll === false) SYNC.autoScroll = false;
+    $('syncScroll').setAttribute('aria-pressed', String(SYNC.autoScroll));
     renderDrawer();
     updateProgress();
     bindOnce();
@@ -142,6 +165,22 @@
       timer = setTimeout(() => { S.query = v; renderSubs(); }, 120);
     });
     $('lessonSearch').addEventListener('input', renderDrawer);
+    // 싱크 컨트롤
+    $('syncPlay').addEventListener('click', syncPlayToggle);
+    $('syncReset').addEventListener('click', syncReset);
+    $('syncSpeed').addEventListener('change', (e) => {
+      const v = Number(e.target.value) || 1;
+      if (SYNC.running) { SYNC.base = syncElapsed(); SYNC.t0 = nowMs(); }
+      SYNC.speed = v;
+      S.prefs.syncSpeed = v; save(LS.prefs, S.prefs);
+      updateSyncUI();
+    });
+    $('syncScroll').addEventListener('click', () => {
+      SYNC.autoScroll = !SYNC.autoScroll;
+      $('syncScroll').setAttribute('aria-pressed', String(SYNC.autoScroll));
+      S.prefs.syncAutoscroll = SYNC.autoScroll; save(LS.prefs, S.prefs);
+      if (SYNC.autoScroll && SYNC.active >= 0) syncApply(true);
+    });
     $('resetBtn').addEventListener('click', () => {
       if (!confirm('학습 완료 표시를 모두 지울까요? (북마크는 그대로 남습니다)')) return;
       S.done.clear(); save(LS.done, []); renderDrawer(); updateProgress(); syncDoneBtn();
@@ -234,6 +273,7 @@
     const l = S.data.lessons.find((x) => x.id === id);
     if (!l) return;
     S.lesson = l; S.active = -1; S.query = ''; S.bmOnly = false; S.part = 0;
+    syncStop(true);
     $('search').value = '';
     $('search').disabled = !l.cues || !l.cues.length;
     $('bmToggle').setAttribute('aria-pressed', 'false');
@@ -290,7 +330,7 @@
     l.parts.forEach((pp, k) => {
       const b = el('button', 'part-btn', l.parts.length > 1 ? `${k + 1}부 · ${fmt(pp.dur)}` : `영상 · ${fmt(pp.dur)}`);
       if (k === i) b.classList.add('active');
-      b.addEventListener('click', () => setPart(k));
+      b.addEventListener('click', () => { setPart(k); jumpToPart(k); });
       box.appendChild(b);
     });
   }
@@ -302,6 +342,176 @@
     let k = 0;
     for (let i = 0; i < l.partEdges.length; i++) if (t >= l.partEdges[i]) k = i;
     return k;
+  }
+
+  /* ── 싱크 타이머 동작 ──────────────────────────────────── */
+  const lessonCues = () => (S.lesson && S.lesson.cues) || null;
+
+  // 레슨 전체 길이 (파트 합계)
+  function lessonEnd() {
+    const l = S.lesson; if (!l) return 0;
+    if (l.dur) return l.dur;
+    const c = l.cues;
+    return c && c.length ? c[c.length - 1][0] + 5 : 0;
+  }
+
+  // elapsed 에 해당하는 큐 인덱스: cue.t <= elapsed < nextCue.t
+  function cueIndexAt(t) {
+    const cues = lessonCues();
+    if (!cues || !cues.length) return -1;
+    if (t < cues[0][0]) return -1;
+    let lo = 0, hi = cues.length - 1, ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid][0] <= t) { ans = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return ans;
+  }
+
+  // 파트 k의 시작 시각 = 앞 파트들의 누적 길이(경계선)
+  function partStart(k) {
+    const l = S.lesson; if (!l || !l.parts || !l.parts.length) return 0;
+    if (k <= 0) return 0;
+    if (l.partEdges && l.partEdges[k - 1] != null) return l.partEdges[k - 1];
+    let acc = 0;
+    for (let i = 0; i < k && i < l.parts.length; i++) acc += Math.max(l.parts[i].dur || 0, 1);
+    return acc;
+  }
+
+  function setElapsed(t) {
+    SYNC.base = Math.max(0, t || 0);
+    SYNC.t0 = nowMs();
+  }
+
+  // 자막 패널 내부에서만 스크롤 (바깥 페이지는 흘리지 않음)
+  function scrollRowTo(row, align) {
+    const box = $('subs');
+    if (!row || !box) return;
+    const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const delta = r.top - b.top;
+    const top = align === 'top'
+      ? box.scrollTop + delta - 8
+      : box.scrollTop + delta - (b.height - r.height) / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+
+  function paintActive(i, align) {
+    const box = $('subs');
+    box.querySelectorAll('.cue.active').forEach((n) => n.classList.remove('active'));
+    if (i < 0) return;
+    const row = box.querySelector(`.cue[data-i="${i}"]`);
+    if (!row) return;
+    row.classList.add('active');
+    if (align) scrollRowTo(row, align);
+  }
+
+  function syncApply(force) {
+    const cues = lessonCues();
+    if (!cues || !cues.length) { SYNC.active = -1; S.active = -1; paintActive(-1); return; }
+    const i = cueIndexAt(syncElapsed());
+    if (i === SYNC.active && !force) return;
+    SYNC.active = i;
+    S.active = i;
+    paintActive(i, i >= 0 && SYNC.autoScroll ? 'top' : null);
+    // 파트 경계를 넘어가면 그 파트 영상으로 넘기되 타이머 시각은 유지
+    const l = S.lesson;
+    if (i >= 0 && l && l.parts && l.parts.length > 1) {
+      const k = partOfTime(l.cues[i][0]);
+      if (k !== S.part) setPart(k);
+    }
+  }
+
+  function updateSyncUI() {
+    const l = S.lesson;
+    const hasCues = !!(l && l.cues && l.cues.length) && !l.textHtml;
+    const play = $('syncPlay');
+    if (!play) return;
+    play.disabled = !hasCues;
+    $('syncReset').disabled = !hasCues;
+    $('syncSpeed').disabled = !hasCues;
+    $('syncScroll').disabled = !hasCues;
+    play.setAttribute('aria-pressed', String(SYNC.running));
+    play.textContent = SYNC.running ? '\u23f8 일시정지' : '\u25b6 싱크 시작';
+    $('syncBar').classList.toggle('is-live', SYNC.running);
+    const t = syncElapsed();
+    const sec = Math.floor(t);
+    if (sec !== SYNC.shownSec) { SYNC.shownSec = sec; $('syncTime').textContent = fmt(t); }
+  }
+
+  function syncLoop() {
+    if (!SYNC.running) return;
+    const end = lessonEnd();
+    if (end && syncElapsed() >= end) {
+      setElapsed(end);
+      SYNC.running = false;
+      SYNC.raf = 0;
+      syncApply();
+      updateSyncUI();
+      return;
+    }
+    syncApply();
+    updateSyncUI();
+    SYNC.raf = requestAnimationFrame(syncLoop);
+  }
+
+  function syncPlayToggle() {
+    const l = S.lesson;
+    if (!l || !l.cues || !l.cues.length) return;
+    if (SYNC.running) {
+      SYNC.base = syncElapsed();
+      SYNC.running = false;
+      if (SYNC.raf) cancelAnimationFrame(SYNC.raf);
+      SYNC.raf = 0;
+      updateSyncUI();
+      return;
+    }
+    const end = lessonEnd();
+    if (end && syncElapsed() >= end - 0.2) setElapsed(partStart(S.part));
+    else setElapsed(syncElapsed());
+    SYNC.running = true;
+    syncApply(true);
+    updateSyncUI();
+    SYNC.raf = requestAnimationFrame(syncLoop);
+  }
+
+  function syncReset() {
+    setElapsed(partStart(S.part));
+    syncApply(true);
+    updateSyncUI();
+  }
+
+  function syncStop(zero) {
+    SYNC.running = false;
+    if (SYNC.raf) cancelAnimationFrame(SYNC.raf);
+    SYNC.raf = 0;
+    SYNC.active = -1;
+    SYNC.shownSec = -1;
+    setElapsed(zero === false ? SYNC.base : 0);
+    updateSyncUI();
+  }
+
+  // 자막 줄(타임스탬프) 클릭 → 그 줄 시각으로 타이머 점프
+  function jumpToCue(i) {
+    const l = S.lesson;
+    if (!l || !l.cues || !l.cues[i]) return;
+    const t = l.cues[i][0];
+    setElapsed(t);
+    SYNC.active = i;
+    S.active = i;
+    paintActive(i, SYNC.autoScroll ? 'top' : 'center');
+    if (l.parts && l.parts.length > 1) {
+      const k = partOfTime(t);
+      if (k !== S.part) setPart(k);
+    }
+    updateSyncUI();
+  }
+
+  // 파트 버튼 → 그 파트 경계 시각으로 타이머 이동
+  function jumpToPart(k) {
+    setElapsed(partStart(k));
+    syncApply(true);
+    updateSyncUI();
   }
 
   function renderSubs() {
@@ -349,7 +559,7 @@
         txt.appendChild(enEl);
       }
       row.appendChild(ts); row.appendChild(star); row.appendChild(txt);
-      row.addEventListener('click', () => activate(i, true));
+      row.addEventListener('click', () => jumpToCue(i));
       box.appendChild(row);
       shown++;
     });
@@ -373,7 +583,7 @@
     const row = box.querySelector(`.cue[data-i="${i}"]`);
     if (row) {
       row.classList.add('active');
-      if (scroll) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (scroll) scrollRowTo(row, 'center');
     }
     const k = partOfTime(l.cues[i][0]);
     if (l.parts && l.parts.length > 1 && k !== S.part) setPart(k);
@@ -390,10 +600,10 @@
       if (!visible.length) return;
       const at = visible.indexOf(S.active);
       const next = at < 0 ? visible[0] : visible[Math.min(visible.length - 1, Math.max(0, at + d))];
-      activate(next, true);
+      jumpToCue(next);
       return;
     }
-    activate(i, true);
+    jumpToCue(i);
   }
 
   function toggleBookmark(i) {

@@ -87,6 +87,30 @@ a{color:var(--accent);text-decoration:none}
   background:#0d1015;color:var(--fg);font-size:13px;outline:none}
 .search:focus{border-color:var(--accent)}
 .subs-count{font-size:11.5px;color:var(--fg3);font-variant-numeric:tabular-nums}
+
+/* ── 싱크 컨트롤 ── */
+.sync-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  padding-top:8px;border-top:1px dashed #232c37}
+.sync-btn{border:1px solid var(--line);background:var(--bg3);color:var(--fg);border-radius:9px;
+  padding:6px 11px;font-size:12.5px;line-height:1.2;white-space:nowrap;
+  font-variant-numeric:tabular-nums;transition:background .15s,border-color .15s,color .15s}
+.sync-btn:hover{border-color:#3f4a5a}
+.sync-btn.primary{background:#1a2f47;border-color:#2f5b86;color:#d7e8ff;font-weight:650;min-width:94px}
+.sync-btn.primary:hover{background:#1f3a58}
+.sync-btn.primary[aria-pressed="true"]{background:#3a2a18;border-color:#7d5a30;color:#ffd9a3}
+.sync-btn.icon{padding:6px 9px;color:var(--fg2);font-size:13px}
+.sync-btn.icon:hover{color:var(--fg)}
+.sync-btn:disabled,.sync-time.is-off{opacity:.45}
+.sync-time{font-size:13px;font-weight:600;color:var(--accent2);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;min-width:52px;text-align:center;
+  padding:1px 2px;border-radius:6px;background:#111820;border:1px solid #1e2833}
+.sync-bar.is-live .sync-time{background:#12241d;border-color:#265b45;color:#8ff0c4}
+.sync-speed{-webkit-appearance:none;appearance:none;border:1px solid var(--line);background:var(--bg3);
+  color:var(--fg2);border-radius:9px;padding:6px 8px;font-size:12px;font-variant-numeric:tabular-nums;
+  line-height:1.2;outline:none;cursor:pointer}
+.sync-speed:focus{border-color:var(--accent)}
+.sync-speed:disabled{opacity:.45}
+.sync-bar .chip-btn{padding:5px 10px;font-size:12px}
 .subs{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:6px 0 60px;scroll-behavior:smooth}
 .cue{display:grid;grid-template-columns:52px 18px 1fr;gap:8px;padding:7px 14px 7px 10px;
   border-left:3px solid transparent;cursor:pointer;align-items:start}

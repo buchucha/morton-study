@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -67,6 +67,22 @@
           <button id="enToggle" class="chip-btn" aria-pressed="true">영문</button>
           <button id="bmToggle" class="chip-btn" aria-pressed="false">★ 북마크</button>
         </div>
+        <div class="sync-bar" id="syncBar" role="group" aria-label="자막 싱크">
+          <button id="syncPlay" class="sync-btn primary" type="button" aria-pressed="false"
+                  title="자막 싱크 타이머 시작 / 일시정지">▶ 싱크 시작</button>
+          <button id="syncReset" class="sync-btn icon" type="button"
+                  title="현재 파트 시작 시각으로 초기화" aria-label="현재 파트 시작으로 리셋">↺</button>
+          <span id="syncTime" class="sync-time" title="경과 시간" aria-live="off">00:00</span>
+          <select id="syncSpeed" class="sync-speed" title="타이머 배속" aria-label="타이머 배속">
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+          </select>
+          <button id="syncScroll" class="chip-btn" type="button" aria-pressed="true"
+                  title="활성 자막 줄을 패널 맨 위로 자동 스크롤">자동 스크롤</button>
+        </div>
         <div id="subsCount" class="subs-count"></div>
       </div>
       <div id="subs" class="subs" tabindex="0"></div>
@@ -95,6 +111,6 @@
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
