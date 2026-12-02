@@ -230,6 +230,8 @@
     if (bound) return;
     bound = true;
     $('drawerBtn').addEventListener('click', () => openDrawer(true));
+    $('fsBtn').addEventListener('click', () => setFullscreen(!$('videoFrame').classList.contains('is-fs')));
+    $('fsClose').addEventListener('click', () => setFullscreen(false));
     $('drawerClose').addEventListener('click', () => openDrawer(false));
     $('scrim').addEventListener('click', () => openDrawer(false));
     $('doneBtn').addEventListener('click', toggleDone);
@@ -278,11 +280,25 @@
       else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepCue(-1); }
       else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
       else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
-      else if (e.key === 'Escape') { openDrawer(false); }
+      else if (e.key === 'Escape') {
+        if ($('videoFrame').classList.contains('is-fs')) setFullscreen(false);
+        else openDrawer(false);
+      }
     });
   }
 
-  /* ── 드로어 ────────────────────────────────────────────── */
+  /* ── 크게 보기(전체화면) ──
+     iframe 의 src 는 그대로 두고 컨테이너 클래스만 토글해 재생이 끊기지 않는다. */
+  function setFullscreen(on) {
+    const frame = $('videoFrame');
+    frame.classList.toggle('is-fs', !!on);
+    $('fsBtn').setAttribute('aria-pressed', String(!!on));
+    $('fsBtn').textContent = on ? '⛶ 닫기' : '⛶ 크게 보기';
+    $('fsClose').hidden = !on;
+    document.body.classList.toggle('fs-lock', !!on);
+  }
+
+  /* ── 드로어 ───────────────────────────────────────────── */
   function openDrawer(open) {
     $('drawer').hidden = !open;
     $('scrim').hidden = !open;
@@ -386,6 +402,8 @@
       $('openTab').hidden = true;
     }
     $('openTab').hidden = !parts.length;
+    $('fsBtn').hidden = !parts.length;
+    if (!parts.length) setFullscreen(false);
 
     // 텍스트 레슨
     const tl = $('textLesson'), subs = $('subs');

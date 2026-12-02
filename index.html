@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -51,9 +51,11 @@
         </div>
         <iframe id="video" title="강의 영상" allow="autoplay; fullscreen"
                 allowfullscreen referrerpolicy="no-referrer"></iframe>
+        <button id="fsClose" class="fs-close" type="button" aria-label="크게 보기 닫기" hidden>✕ 닫기</button>
       </div>
       <div class="video-bar">
         <div id="parts" class="parts"></div>
+        <button id="fsBtn" class="ghost-link fs-toggle" type="button" aria-pressed="false">⛶ 크게 보기</button>
         <a id="openTab" class="ghost-link" href="#" target="_blank" rel="noopener noreferrer">새 탭 ↗</a>
       </div>
       <div id="lessonNote" class="lesson-note" hidden></div>
@@ -111,6 +113,6 @@
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
