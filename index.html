@@ -16,7 +16,7 @@
     <div class="lock-badge">MV</div>
     <h1>Morten Vet Dentistry</h1>
     <p class="lock-sub">발치 · 피판 학습 노트<br>비밀번호를 입력하면 열립니다.</p>
-    <input id="pw" type="password" inputmode="text" autocomplete="current-password"
+    <input id="pw" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password"
            placeholder="비밀번호" spellcheck="false" autofocus>
     <button id="unlockBtn" type="submit">열기</button>
     <p id="lockMsg" class="lock-msg" role="status"></p>
@@ -111,6 +111,6 @@
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

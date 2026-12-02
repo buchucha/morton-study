@@ -13,28 +13,86 @@
     return out;
   }
 
-  async function decryptBundle(pw) {
+  async function fetchBundle() {
     const res = await fetch('data.enc', { cache: 'no-store' });
     if (!res.ok) throw new Error('데이터 파일을 불러오지 못했습니다.');
     const buf = new Uint8Array(await res.arrayBuffer());
     const magic = new TextDecoder().decode(buf.slice(0, 4));
     if (magic !== MAGIC) throw new Error('데이터 형식이 올바르지 않습니다.');
-    const salt = buf.slice(4, 20);
-    const iv = buf.slice(20, 32);
-    const ct = buf.slice(32);
+    return { salt: buf.slice(4, 20), iv: buf.slice(20, 32), ct: buf.slice(32) };
+  }
+
+  async function decryptWithKey(key, bundle) {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bundle.iv }, key, bundle.ct);
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  // PBKDF2 → AES-GCM 복호화 키. extractable:false 이므로 키 원문은 꺼낼 수 없다.
+  async function deriveKey(pw, salt) {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-    const key = await crypto.subtle.deriveKey(
+    return crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' },
       base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    let plain;
+  }
+
+  async function decryptBundle(pw) {
+    const bundle = await fetchBundle();
+    const key = await deriveKey(pw, bundle.salt);
+    let data;
     try {
-      plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+      data = await decryptWithKey(key, bundle);
     } catch (e) {
       const err = new Error('비밀번호가 맞지 않습니다.');
       err.code = 'BADPW';
       throw err;
     }
-    return JSON.parse(new TextDecoder().decode(plain));
+    return { data, key };
+  }
+
+  /* ── 해제 키 보관 (IndexedDB) ────────────────────────────
+     비밀번호 대신 extractable:false 인 AES-GCM CryptoKey 만 보관한다.
+     평문 비밀번호는 어디에도 저장하지 않으며 저장소에는 암호문(data.enc)만 남는다.
+     IndexedDB 를 쓸 수 없는 환경(사생활 보호 모드 등)에서는 조용히 실패하고
+     예전처럼 매번 비밀번호를 묻는다. */
+  const KEYDB = { name: 'morton.keys.v1', version: 1, store: 'keys', id: 'dataKey' };
+
+  function idbOpen() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined' || !indexedDB) { reject(new Error('NO_IDB')); return; }
+      let req;
+      try { req = indexedDB.open(KEYDB.name, KEYDB.version); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(KEYDB.store)) db.createObjectStore(KEYDB.store);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('IDB_OPEN'));
+      req.onblocked = () => reject(new Error('IDB_BLOCKED'));
+    });
+  }
+
+  function idbRun(mode, fn) {
+    return idbOpen().then((db) => new Promise((resolve, reject) => {
+      const close = () => { try { db.close(); } catch (e) {} };
+      let tx, out;
+      try {
+        tx = db.transaction(KEYDB.store, mode);
+        out = fn(tx.objectStore(KEYDB.store));
+      } catch (e) { close(); reject(e); return; }
+      tx.oncomplete = () => { close(); resolve(out && 'result' in out ? out.result : undefined); };
+      tx.onerror = () => { close(); reject(tx.error || new Error('IDB_TX')); };
+      tx.onabort = () => { close(); reject(tx.error || new Error('IDB_ABORT')); };
+    }));
+  }
+
+  async function keyStore(key) {
+    try { await idbRun('readwrite', (s) => s.put(key, KEYDB.id)); return true; } catch (e) { return false; }
+  }
+  async function keyLoad() {
+    try { const k = await idbRun('readonly', (s) => s.get(KEYDB.id)); return k || null; } catch (e) { return null; }
+  }
+  async function keyDrop() {
+    try { await idbRun('readwrite', (s) => s.delete(KEYDB.id)); return true; } catch (e) { return false; }
   }
 
   /* ── 저장소 ────────────────────────────────────────────── */
@@ -93,7 +151,9 @@
     unlockBtn.disabled = true;
     lockMsg.textContent = '여는 중…';
     try {
-      S.data = await decryptBundle(pw);
+      const { data, key } = await decryptBundle(pw);
+      S.data = data;
+      await keyStore(key);   // 다음 방문·새로고침부터는 비밀번호 없이 열린다
       lockMsg.textContent = '';
       lock.hidden = true;
       app.hidden = false;
@@ -112,8 +172,34 @@
     if (pw) tryUnlock(pw);
   });
 
+  /* ── 자동 잠금 해제 ──────────────────────────────────────
+     저장된 키가 있으면 비밀번호 없이 바로 연다.
+     복호화에 실패하면(키가 오래됐거나 data.enc 가 바뀜) 키를 지우고 잠금 화면을 보여준다. */
+  async function autoUnlock() {
+    const key = await keyLoad();
+    if (!key) return false;
+    lockMsg.textContent = '여는 중…';
+    let data;
+    try {
+      data = await decryptWithKey(key, await fetchBundle());
+    } catch (e) {
+      await keyDrop();
+      lockMsg.textContent = '';
+      return false;
+    }
+    S.data = data;
+    lockMsg.textContent = '';
+    lock.hidden = true;
+    app.hidden = false;
+    boot();
+    return true;
+  }
+
+  autoUnlock();
+
   $('lockBtn').addEventListener('click', () => {
     syncStop(true);
+    keyDrop();   // 저장한 해제 키를 즉시 삭제 → 새로고침해도 비밀번호를 다시 묻는다
     S.data = null; S.lesson = null;
     app.hidden = true; lock.hidden = false;
     pwInput.value = ''; lockMsg.textContent = '';
