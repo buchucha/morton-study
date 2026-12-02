@@ -340,7 +340,7 @@
     const l = S.lesson;
     if (!l || !l.parts || l.parts.length < 2 || !l.partEdges) return 0;
     let k = 0;
-    for (let i = 0; i < l.partEdges.length; i++) if (t >= l.partEdges[i]) k = i;
+    for (let i = 0; i < l.partEdges.length; i++) if (t >= l.partEdges[i]) k = i + 1;
     return k;
   }
 
