@@ -204,6 +204,8 @@
 
   $('lockBtn').addEventListener('click', () => {
     syncStop(true);
+    setFullscreen(false);
+    openDrawer(false);
     keyDrop();   // 저장한 해제 키를 즉시 삭제 → 새로고침해도 비밀번호를 다시 묻는다
     S.data = null; S.lesson = null;
     app.hidden = true; lock.hidden = false;
@@ -288,13 +290,8 @@
       S.done.clear(); save(LS.done, []); renderDrawer(); updateProgress(); syncDoneBtn();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
       if (app.hidden) return;
-      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepCue(1); }
-      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepCue(-1); }
-      else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
-      else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
-      else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         const tools = $('searchToggle').closest('.subs-tools');
         if ($('videoFrame').classList.contains('is-fs')) setFullscreen(false);
         else if (tools && tools.classList.contains('is-search')) {
@@ -303,7 +300,13 @@
           if ($('search').value) { $('search').value = ''; S.query = ''; renderSubs(); }
         }
         else openDrawer(false);
+        return;
       }
+      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepCue(1); }
+      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepCue(-1); }
+      else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
+      else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
     });
   }
 
