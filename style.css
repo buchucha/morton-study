@@ -77,6 +77,14 @@ h1,h2,h3,p{margin:0}
 
 :focus-visible{outline:2px solid rgba(255,255,255,.45);outline-offset:2px;border-radius:8px}
 
+/* 아이콘 토글 상태 */
+#searchToggle .ic-x{display:none}
+#searchToggle[aria-expanded="true"] .ic-search{display:none}
+#searchToggle[aria-expanded="true"] .ic-x{display:block}
+#fsBtn .ic-min{display:none}
+#fsBtn[aria-pressed="true"] .ic-max{display:none}
+#fsBtn[aria-pressed="true"] .ic-min{display:block}
+
 /* ── 잠금 ─────────────────────────────────────────────── */
 .lock{position:fixed;inset:0;display:grid;place-items:center;padding:24px;
   background:radial-gradient(900px 480px at 50% -12%,#17171c 0%,#09090b 62%)}
@@ -342,9 +350,6 @@ body.hide-en .cue .ko{font-size:15.5px}
 @media (max-width:420px){
   #progTxt{display:none}
   .progress{width:38px}
-  #syncScroll span{display:none}
-  #syncScroll{padding:0 7px}
-  #syncScroll .ic{display:block}
   .cue .ko{font-size:15px}
 }
 
