@@ -131,8 +131,10 @@ h1,h2,h3,p{margin:0}
 .pane{min-height:0;min-width:0;display:flex;flex-direction:column}
 .pane-video{background:var(--bg);align-self:start}
 .video-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
-.video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none}
-.video-frame.has-video iframe{display:block}
+.video-frame .frame-el{position:absolute;inset:0;width:100%;height:100%;border:0;display:none}
+.video-frame .video-el{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain;display:none}
+.video-frame[data-mode="drive"] .frame-el{display:block}
+.video-frame[data-mode="native"] .video-el{display:block}
 .video-frame.has-video .video-empty{display:none}
 .video-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;
   color:var(--fg-4);font-size:12.5px;line-height:1.75;padding:20px;
@@ -152,7 +154,6 @@ h1,h2,h3,p{margin:0}
    iframe src 를 건드리지 않고 컨테이너만 화면 전체로 펌친다(재생 유지). */
 .video-frame.is-fs{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;
   aspect-ratio:auto;z-index:60;background:#000;border:0}
-.video-frame.is-fs iframe{display:block}
 .video-frame.is-fs .video-empty{display:none}
 .fs-close{position:absolute;z-index:3;display:none;align-items:center;gap:6px;
   top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));
@@ -314,6 +315,46 @@ body.hide-en .cue .ko{font-size:15.5px}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:30;
   -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 
+/* ── Google 로그인 · 플레이어 모드 ───────────────────── */
+.auth-btn{height:28px;gap:6px;padding:0 9px}
+.auth-btn .lbl{font-size:11.5px;letter-spacing:-.01em}
+.g-logo{width:13px;height:13px;display:block;flex:0 0 auto}
+.auth-dot{display:none;width:6px;height:6px;border-radius:50%;background:var(--fg-4);flex:0 0 auto}
+.auth-btn[data-state="in"]{border-color:rgba(52,211,153,.3);color:#a7f3d0}
+.auth-btn[data-state="in"] .auth-dot{display:block;background:#34d399}
+.auth-btn[data-state="expired"]{border-color:rgba(240,192,90,.34);color:#f3d79b}
+.auth-btn[data-state="expired"] .auth-dot{display:block;background:var(--gold)}
+.auth-btn[data-state="pending"]{opacity:.7}
+.auth-btn:disabled{cursor:default}
+
+.mode-btn{height:24px;padding:0 8px;font-size:11px;color:var(--fg-3)}
+.mode-btn[data-mode="native"]{color:var(--fg-2)}
+
+/* 영상 대신 뜨는 안내(로그인·만료·오류) */
+.video-notice{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:7px;text-align:center;padding:22px 20px;
+  background:radial-gradient(420px 220px at 50% 38%,#131318 0%,#000 76%)}
+.vn-title{font-size:12.5px;font-weight:600;color:var(--fg);line-height:1.5;max-width:340px;
+  letter-spacing:-.01em}
+.vn-sub{font-size:11.5px;color:var(--fg-3);line-height:1.6;max-width:340px}
+.btn-solid{margin-top:4px;height:30px;padding:0 14px;border-radius:var(--r);background:var(--fg);
+  color:#18181b;font-size:12px;font-weight:600;transition:background .15s}
+.btn-solid:hover{background:#e4e4e7}
+.btn-link{font-size:11.5px;color:var(--fg-3);text-decoration:underline;text-underline-offset:2px;
+  padding:2px 4px}
+.btn-link:hover{color:var(--fg)}
+
+/* ── 토스트 ───────────────────────────────────────────── */
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:70;
+  transform:translate(-50%,10px);opacity:0;pointer-events:none;
+  max-width:min(440px,90vw);padding:9px 14px;border-radius:99px;
+  background:rgba(24,24,27,.96);border:1px solid var(--border-strong);color:var(--fg);
+  font-size:12px;line-height:1.5;text-align:center;
+  box-shadow:0 16px 40px -16px rgba(0,0,0,.9);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  transition:opacity .18s ease,transform .18s ease}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
 /* ── 반응형 ───────────────────────────────────────────── */
 .only-touch{display:none}
 
@@ -337,6 +378,15 @@ body.hide-en .cue .ko{font-size:15.5px}
   .part-btn{height:20px;font-size:10.5px;padding:0 7px}
 
   .subs-bar{padding:5px 8px;gap:4px}
+  .auth-btn{width:26px;height:24px;padding:0;gap:0;justify-content:center;border-color:transparent}
+  .auth-btn .lbl{display:none}
+  .auth-btn[data-state="in"],.auth-btn[data-state="expired"]{border-color:var(--border)}
+  .auth-btn .g-logo{width:14px;height:14px}
+  .auth-btn{gap:3px}
+  .auth-dot{width:5px;height:5px}
+  .mode-btn{height:20px;padding:0 6px;font-size:10px}
+  .vn-title{font-size:12px}
+  .vn-sub{font-size:11px}
   .only-touch{display:inline-flex}
   .subs-tools{position:relative;gap:4px;height:28px}
   .subs-tools .search{display:none;height:28px;font-size:12.5px}

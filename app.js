@@ -1,4 +1,10 @@
-/* Morten 발치 학습 노트 — encrypted client-side app */
+/* Morten 발치 학습 노트 — encrypted client-side app
+ *
+ * 영상은 두 가지 방식으로 재생된다.
+ *   native : Google 로그인 + 서비스 워커가 드라이브 파일을 Range 스트리밍 →
+ *            아이폰/사파리 기본 <video> 플레이어, 자막은 영상 시간에 그대로 물린다.
+ *   drive  : 기존 Google Drive /preview iframe + 수동 자막 타이머(폴백).
+ */
 (() => {
   'use strict';
 
@@ -112,17 +118,265 @@
     active: -1,
     done: new Set(load(LS.done, [])),
     bm: load(LS.bm, {}),
-    prefs: Object.assign({ showEn: true }, load(LS.prefs, {})),
+    prefs: Object.assign({ showEn: true, player: 'native' }, load(LS.prefs, {})),
     part: 0,
     query: '',
     bmOnly: false
   };
 
-  /* ── 싱크 타이머 ────────────────────────────────────────── */
+  /* ── Google OAuth (Identity Services) ──────────────────── */
+  const CLIENT_ID = '944497639514-mbilikgppm98ppuc67scecff4ik3jqf3.apps.googleusercontent.com';
+  const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+  const GT_KEY = 'morton.gtoken.v1';
+
+  const GOOGLE = { client: null, token: '', exp: 0, state: 'out', pending: false, tries: 0 };
+
+  function initGoogle() {
+    if (GOOGLE.client) return true;
+    const g = window.google;
+    if (!g || !g.accounts || !g.accounts.oauth2 || typeof g.accounts.oauth2.initTokenClient !== 'function') return false;
+    try {
+      GOOGLE.client = g.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPE,
+        callback: onToken,
+        error_callback: onAuthError
+      });
+    } catch (e) {
+      GOOGLE.client = null;
+      return false;
+    }
+    return true;
+  }
+
+  function waitForGis() {
+    if (initGoogle()) { updateAuthUI(); return; }
+    if (++GOOGLE.tries > 60) return;
+    setTimeout(waitForGis, 250);
+  }
+
+  function savedState() {
+    if (GOOGLE.token && Date.now() < GOOGLE.exp) return 'in';
+    return GOOGLE.token ? 'expired' : 'out';
+  }
+
+  function loadSavedToken() {
+    try {
+      const o = JSON.parse(sessionStorage.getItem(GT_KEY) || 'null');
+      if (o && o.token && Number(o.exp) > Date.now() + 30000) {
+        GOOGLE.token = o.token;
+        GOOGLE.exp = Number(o.exp);
+        GOOGLE.state = 'in';
+      }
+    } catch (e) {}
+  }
+
+  function persistToken() {
+    try {
+      if (GOOGLE.token) sessionStorage.setItem(GT_KEY, JSON.stringify({ token: GOOGLE.token, exp: GOOGLE.exp }));
+      else sessionStorage.removeItem(GT_KEY);
+    } catch (e) {}
+  }
+
+  function signIn() {
+    if (GOOGLE.pending) return;
+    if (!initGoogle()) {
+      toast('Google 로그인 스크립트를 아직 못 불러왔어요. 잠시 뒤 다시 눌러 주세요.');
+      return;
+    }
+    GOOGLE.pending = true;
+    GOOGLE.state = 'pending';
+    updateAuthUI();
+    try {
+      GOOGLE.client.requestAccessToken();
+    } catch (e) {
+      GOOGLE.pending = false;
+      GOOGLE.state = savedState();
+      updateAuthUI();
+      toast('로그인 창을 열지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    setTimeout(() => {
+      if (!GOOGLE.pending) return;
+      GOOGLE.pending = false;
+      GOOGLE.state = savedState();
+      updateAuthUI();
+    }, 90000);
+  }
+
+  function refreshToken() {
+    if (GOOGLE.pending) return;
+    if (!initGoogle()) { signIn(); return; }
+    GOOGLE.pending = true;
+    updateAuthUI();
+    try {
+      GOOGLE.client.requestAccessToken({ prompt: '' });
+    } catch (e) {
+      GOOGLE.pending = false;
+      updateAuthUI();
+      signIn();
+      return;
+    }
+    setTimeout(() => {
+      if (!GOOGLE.pending) return;
+      GOOGLE.pending = false;
+      GOOGLE.state = savedState();
+      updateAuthUI();
+    }, 60000);
+  }
+
+  function onToken(resp) {
+    GOOGLE.pending = false;
+    if (!resp || resp.error) {
+      GOOGLE.state = savedState();
+      if (GOOGLE.state === 'in') GOOGLE.state = 'expired';
+      updateAuthUI();
+      const code = (resp && resp.error) || '';
+      if (code === 'access_denied') toast('이 계정에는 접근 권한이 없어요. Google Cloud 콘솔 Test users 에 계정을 추가해 주세요.');
+      else if (code) toast('Google 로그인에 실패했어요. (' + code + ')');
+      else toast('Google 로그인이 취소됐어요.');
+      return;
+    }
+    GOOGLE.token = resp.access_token;
+    GOOGLE.exp = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+    GOOGLE.state = 'in';
+    persistToken();
+    sendToken();
+    updateAuthUI();
+    const v = $('video');
+    const at = (v && v.dataset.src && !v.paused) ? v.currentTime : null;
+    if (PLAYER.mode === 'native' && S.lesson) {
+      loadNative(S.part, { seek: at != null ? at : 0, autoplay: at != null });
+    } else {
+      ensureNative();
+    }
+    toast('Google 연결됨 · 영상을 바로 재생할 수 있어요');
+  }
+
+  function onAuthError(err) {
+    GOOGLE.pending = false;
+    if (GOOGLE.token && Date.now() >= GOOGLE.exp) { GOOGLE.token = ''; GOOGLE.exp = 0; persistToken(); sendToken(); }
+    GOOGLE.state = GOOGLE.token ? 'in' : 'out';
+    updateAuthUI();
+    const type = (err && (err.type || err.error)) || '';
+    if (type === 'popup_closed') toast('로그인 창이 닫혔어요.');
+    else if (type === 'popup_failed_to_open') toast('팝업이 차단됐어요. 이 사이트의 팝업을 허용해 주세요.');
+    else toast('Google 로그인에 실패했어요. 다시 시도해 주세요.');
+  }
+
+  function signOut(withRevoke) {
+    const old = GOOGLE.token;
+    GOOGLE.token = '';
+    GOOGLE.exp = 0;
+    GOOGLE.state = 'out';
+    persistToken();
+    sendToken();
+    if (withRevoke !== false && old) {
+      try {
+        if (window.google && google.accounts && google.accounts.oauth2 && google.accounts.oauth2.revoke) {
+          google.accounts.oauth2.revoke(old, () => {});
+        }
+      } catch (e) {}
+    }
+    const v = $('video');
+    if (v) clearNative();
+    updateAuthUI();
+  }
+
+  function updateAuthUI() {
+    const b = $('authBtn');
+    if (!b) return;
+    const lbl = b.querySelector('.lbl');
+    const st = GOOGLE.pending ? 'pending' : GOOGLE.state;
+    b.dataset.state = st;
+    b.disabled = st === 'pending';
+    if (st === 'pending') {
+      if (lbl) lbl.textContent = '연결 중…';
+      b.title = 'Google 로그인 진행 중';
+    } else if (st === 'in') {
+      if (lbl) lbl.textContent = 'Google 연결됨';
+      b.title = 'Google 연결됨 · 누르면 남은 시간 확인';
+    } else if (st === 'expired') {
+      if (lbl) lbl.textContent = '다시 연결';
+      b.title = 'Google 연결이 만료됐어요 · 눌러서 다시 연결';
+    } else {
+      if (lbl) lbl.textContent = 'Google 로그인';
+      b.title = 'Google 계정으로 드라이브 영상 재생';
+    }
+    const so = $('gSignOut');
+    if (so) so.hidden = !GOOGLE.token;
+    updateNotice();
+    updateSyncUI();
+  }
+
+  /* ── 서비스 워커 ───────────────────────────────────────── */
+  const SW = { reg: null, controlling: false, failed: false, version: '' };
+
+  async function setupServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      SW.controlling = !!navigator.serviceWorker.controller;
+      sendToken();
+      const v = $('video');
+      if (PLAYER.mode === 'native' && S.lesson && v && !v.dataset.src) loadNative(S.part, { seek: 0, autoplay: false });
+      updateNotice();
+    });
+    // 서비스 워커가 페이지를 제어하면 그때부터 drive-stream 요청을 가로챈다.
+    SW.controlling = !!navigator.serviceWorker.controller;
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' });
+      SW.reg = reg;
+      reg.update().catch(() => {});
+      await navigator.serviceWorker.ready;
+      SW.controlling = !!navigator.serviceWorker.controller;
+      sendToken();
+      const v = $('video');
+      if (PLAYER.mode === 'native' && S.lesson && v && !v.dataset.src) loadNative(S.part, { seek: 0, autoplay: false });
+      updateNotice();
+    } catch (e) {
+      SW.reg = null;
+      SW.failed = true;
+      if (PLAYER.mode === 'native') applyMode({ force: true, seek: 0 });
+    }
+  }
+
+  function sendToken() {
+    const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!c) return;
+    try {
+      if (GOOGLE.token) c.postMessage({ type: 'morton-token', token: GOOGLE.token, exp: GOOGLE.exp });
+      else c.postMessage({ type: 'morton-token-clear' });
+    } catch (e) {}
+  }
+
+  function onSwMessage(ev) {
+    const d = (ev && ev.data) || {};
+    if (d.type === 'morton-auth-required') {
+      GOOGLE.state = GOOGLE.token ? 'expired' : 'out';
+      GOOGLE.token = '';
+      GOOGLE.exp = 0;
+      persistToken();
+      PLAYER.error = 'auth';
+      updateAuthUI();
+      if (PLAYER.mode === 'native') {
+        showNotice({
+          title: 'Google 연결이 만료됐어요',
+          sub: '다시 연결하면 같은 자리에서 이어집니다.',
+          action: '다시 연결',
+          onAction: signIn
+        });
+      }
+      return;
+    }
+    if (d.type === 'morton-sw-hello' || d.type === 'morton-sw-token') SW.version = d.version || SW.version;
+  }
+
+  /* ── 싱크 타이머 (드라이브 뷰어 폴백 전용) ─────────────── */
   const SYNC = {
     running: false,
-    base: 0,          // 일시정지/시작 시점의 경과 초
-    t0: 0,            // 그 시점의 performance.now()
+    base: 0,
+    t0: 0,
     speed: 1,
     raf: 0,
     autoScroll: true,
@@ -136,6 +390,7 @@
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const noop = () => {};
 
   const fmt = (s) => {
     s = Math.max(0, Math.round(s || 0));
@@ -144,10 +399,20 @@
   };
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // Lucide 스타일 16px 아이콘 (unicorn 글리프 대신 인라인 SVG)
   const ICONS = {
     star: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'
   };
+
+  /* ── 토스트 ────────────────────────────────────────────── */
+  let toastTimer = 0;
+  function toast(msg) {
+    let t = $('toast');
+    if (!t) { t = el('div', 'toast'); t.id = 'toast'; document.body.appendChild(t); }
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
+  }
 
   /* ── 잠금 화면 ─────────────────────────────────────────── */
   const lock = $('lock'), app = $('app'), pwInput = $('pw'), lockMsg = $('lockMsg'), unlockBtn = $('unlockBtn');
@@ -200,13 +465,17 @@
     return true;
   }
 
+  loadSavedToken();
+  waitForGis();
+  setupServiceWorker();
   autoUnlock();
 
   $('lockBtn').addEventListener('click', () => {
     syncStop(true);
     setFullscreen(false);
     openDrawer(false);
-    keyDrop();   // 저장한 해제 키를 즉시 삭제 → 새로고침해도 비밀번호를 다시 묻는다
+    signOut(false);   // Google 토큰도 함께 지운다
+    keyDrop();        // 저장한 해제 키를 즉시 삭제 → 새로고침해도 비밀번호를 다시 묻는다
     S.data = null; S.lesson = null;
     app.hidden = true; lock.hidden = false;
     pwInput.value = ''; lockMsg.textContent = '';
@@ -226,6 +495,8 @@
     renderDrawer();
     updateProgress();
     bindOnce();
+    bindVideo();
+    updateAuthUI();
     const last = load(LS.last, null);
     const first = S.data.lessons[0];
     const target = (last && S.data.lessons.find((l) => l.id === last)) || first;
@@ -242,6 +513,15 @@
     $('drawerClose').addEventListener('click', () => openDrawer(false));
     $('scrim').addEventListener('click', () => openDrawer(false));
     $('doneBtn').addEventListener('click', toggleDone);
+    $('authBtn').addEventListener('click', onAuthClick);
+    $('gSignOut').addEventListener('click', () => {
+      signOut(true);
+      openDrawer(false);
+      toast('Google 연결을 해제했어요');
+    });
+    $('vnBtn').addEventListener('click', () => { const f = noticeAction; if (f) f(); });
+    $('vnAlt').addEventListener('click', () => { const f = noticeAlt; if (f) f(); });
+    $('modeBtn').addEventListener('click', switchMode);
     $('enToggle').addEventListener('click', () => {
       S.prefs.showEn = !S.prefs.showEn;
       document.body.classList.toggle('hide-en', !S.prefs.showEn);
@@ -269,13 +549,27 @@
       if (open) { $('search').focus(); }
       else if ($('search').value) { $('search').value = ''; S.query = ''; renderSubs(); }
     });
-    // 싱크 컨트롤
-    $('syncPlay').addEventListener('click', syncPlayToggle);
-    $('syncReset').addEventListener('click', syncReset);
+    // 재생 · 싱크 컨트롤
+    $('syncPlay').addEventListener('click', togglePlay);
+    $('syncReset').addEventListener('click', () => {
+      if (isNative()) {
+        const v = $('video');
+        if (v && v.dataset.src) { try { v.currentTime = 0; } catch (e) {} }
+      } else {
+        setElapsed(partStart(S.part));
+        syncApply(true);
+      }
+      updateSyncUI();
+    });
     $('syncSpeed').addEventListener('change', (e) => {
       const v = Number(e.target.value) || 1;
-      if (SYNC.running) { SYNC.base = syncElapsed(); SYNC.t0 = nowMs(); }
-      SYNC.speed = v;
+      if (isNative()) {
+        const vid = $('video');
+        try { vid.playbackRate = v; } catch (err) {}
+      } else {
+        if (SYNC.running) { SYNC.base = syncElapsed(); SYNC.t0 = nowMs(); }
+        SYNC.speed = v;
+      }
       S.prefs.syncSpeed = v; save(LS.prefs, S.prefs);
       updateSyncUI();
     });
@@ -283,7 +577,10 @@
       SYNC.autoScroll = !SYNC.autoScroll;
       $('syncScroll').setAttribute('aria-pressed', String(SYNC.autoScroll));
       S.prefs.syncAutoscroll = SYNC.autoScroll; save(LS.prefs, S.prefs);
-      if (SYNC.autoScroll && SYNC.active >= 0) syncApply(true);
+      if (SYNC.autoScroll && S.active >= 0) {
+        const row = $('subs').querySelector(`.cue[data-i="${S.active}"]`);
+        if (row) scrollRowTo(row, 'top');
+      }
     });
     $('resetBtn').addEventListener('click', () => {
       if (!confirm('학습 완료 표시를 모두 지울까요? (북마크는 그대로 남습니다)')) return;
@@ -302,16 +599,28 @@
         else openDrawer(false);
         return;
       }
-      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepCue(1); }
       else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepCue(-1); }
       else if (e.key === 'b' || e.key === 'B') { if (S.active >= 0) toggleBookmark(S.active); }
       else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
+      else if (e.key === ' ' && isNative()) { e.preventDefault(); togglePlay(); }
     });
   }
 
-  /* ── 크게 보기(전체화면) ──
-     iframe 의 src 는 그대로 두고 컨테이너 클래스만 토글해 재생이 끊기지 않는다. */
+  function onAuthClick() {
+    if (GOOGLE.pending) return;
+    if (GOOGLE.state === 'in') {
+      const left = Math.max(0, Math.round((GOOGLE.exp - Date.now()) / 60000));
+      if (left <= 8) { refreshToken(); return; }
+      toast(`Google 연결됨 · 약 ${left}분 남았어요`);
+      return;
+    }
+    if (GOOGLE.state === 'expired') { refreshToken(); return; }
+    signIn();
+  }
+
+  /* ── 크게 보기(전체화면) ── */
   function setFullscreen(on) {
     const frame = $('videoFrame');
     frame.classList.toggle('is-fs', !!on);
@@ -374,7 +683,6 @@
 
   function updateProgress() {
     const total = S.data.lessons.length;
-    const n = S.lessons_done_count ? 0 : 0;
     let cnt = 0;
     S.data.lessons.forEach((l) => { if (S.done.has(l.id)) cnt++; });
     $('progTxt').textContent = `${cnt}/${total}`;
@@ -396,12 +704,361 @@
     updateProgress(); syncDoneBtn(); renderDrawer();
   }
 
+  /* ══ 플레이어 ═══════════════════════════════════════════ */
+  const PLAYER = { mode: 'none', seek: null, error: '', raf: 0, shownSec: -1 };
+  let noticeAction = null, noticeAlt = null;
+
+  const hasParts = () => !!(S.lesson && S.lesson.parts && S.lesson.parts.length);
+  const isNative = () => PLAYER.mode === 'native';
+
+  function partEdges() {
+    const l = S.lesson;
+    if (!l || !l.parts || l.parts.length < 2) return [];
+    if (l._edges && l._edges.length === l.parts.length - 1) return l._edges;
+    const e = []; let a = 0;
+    for (let i = 0; i < l.parts.length - 1; i++) { a += Math.max(l.parts[i].dur || 0, 1); e.push(a); }
+    l._edges = e;
+    return e;
+  }
+
+  function partStart(k) {
+    if (!k || k <= 0) return 0;
+    const e = partEdges();
+    return e[Math.min(k, e.length) - 1] || 0;
+  }
+
+  function partOfTime(t) {
+    const e = partEdges();
+    if (!e.length) return 0;
+    let k = 0;
+    for (let i = 0; i < e.length; i++) if (t >= e[i]) k = i + 1;
+    return k;
+  }
+
+  function totalDur() {
+    const l = S.lesson;
+    if (!l || !l.parts || !l.parts.length) return 0;
+    return l.parts.reduce((a, p) => a + Math.max(p.dur || 0, 1), 0);
+  }
+
+  function nativePossible() {
+    return ('serviceWorker' in navigator) && !SW.failed;
+  }
+
+  function desiredMode() {
+    if (!hasParts()) return 'none';
+    if (S.prefs.player === 'drive') return 'drive';
+    return nativePossible() ? 'native' : 'drive';
+  }
+
+  function applyMode(opts) {
+    const o = opts || {};
+    const next = desiredMode();
+    const prev = PLAYER.mode;
+    PLAYER.mode = next;
+    const frame = $('videoFrame');
+    frame.dataset.mode = next;
+    frame.classList.toggle('has-video', next !== 'none');
+    const mb = $('modeBtn');
+    mb.hidden = next === 'none';
+    mb.dataset.mode = next === 'drive' ? 'drive' : 'native';
+    mb.querySelector('.lbl').textContent = next === 'drive' ? '드라이브 뷰어' : '기본 플레이어';
+    mb.title = next === 'drive' ? '아이폰 기본 플레이어로 전환' : '드라이브 뷰어로 전환';
+    $('openTab').hidden = next === 'none';
+    $('fsBtn').hidden = next === 'none';
+
+    if (next === 'none') {
+      clearNative();
+      $('frame').removeAttribute('src');
+      $('parts').textContent = '';
+      hideNotice();
+      setFullscreen(false);
+      updateSyncUI();
+      return;
+    }
+
+    renderParts();
+    if (next === 'native') {
+      loadNative(S.part, { seek: o.seek != null ? o.seek : 0, autoplay: !!o.autoplay });
+    } else {
+      clearNative();
+      loadDrive(S.part);
+      setElapsed(partStart(S.part));
+    }
+    updateNotice();
+    updateSyncUI();
+  }
+
+  function switchMode() {
+    if (!hasParts()) return;
+    const toDrive = PLAYER.mode !== 'drive';
+    S.prefs.player = toDrive ? 'drive' : 'native';
+    save(LS.prefs, S.prefs);
+    S.active = -1;
+    applyMode({ force: true, seek: 0 });
+    toast(toDrive ? '드라이브 뷰어로 바꿨어요 (자막은 타이머로 맞춥니다)' : '기본 플레이어로 바꿨어요');
+  }
+
+  function renderParts() {
+    const l = S.lesson, box = $('parts');
+    box.textContent = '';
+    if (!l || !l.parts) return;
+    l.parts.forEach((pp, k) => {
+      const b = el('button', 'part-btn', l.parts.length > 1 ? `${k + 1}부 · ${fmt(pp.dur)}` : `영상 · ${fmt(pp.dur)}`);
+      if (k === S.part) b.classList.add('active');
+      b.addEventListener('click', () => jumpToPart(k));
+      box.appendChild(b);
+    });
+  }
+
+  function clearNative() {
+    const v = $('video');
+    if (!v) return;
+    stopLoop();
+    try { v.pause(); } catch (e) {}
+    v.removeAttribute('src');
+    delete v.dataset.src;
+    PLAYER.seek = null;
+    try { v.load(); } catch (e) {}
+  }
+
+  function loadNative(i, o) {
+    o = o || {};
+    const l = S.lesson, v = $('video');
+    if (!l || !l.parts || !l.parts[i]) return;
+    if (i !== S.part) { S.part = i; renderParts(); }
+    if (!GOOGLE.token || !SW.controlling) {
+      clearNative();
+      updateNotice();
+      updateSyncUI();
+      return;
+    }
+    PLAYER.error = '';
+    const src = 'drive-stream/' + encodeURIComponent(l.parts[i].id);
+    if (v.dataset.src !== src) {
+      try { v.pause(); } catch (e) {}
+      v.dataset.src = src;
+      v.src = src;
+      try { v.load(); } catch (e) {}
+    }
+    try { v.playbackRate = Number(S.prefs.syncSpeed) || 1; } catch (e) {}
+    PLAYER.seek = o.seek != null ? o.seek : 0;
+    applySeek();
+    hideNotice();
+    if (o.autoplay) {
+      try {
+        const pr = v.play();
+        if (pr && pr.catch) pr.catch(() => toast('다음 파트를 불러왔어요. 재생을 한 번 눌러 주세요.'));
+      } catch (e) {}
+    }
+    updateSyncUI();
+  }
+
+  function loadDrive(i) {
+    const l = S.lesson;
+    if (!l || !l.parts || !l.parts[i]) return;
+    if (i !== S.part) { S.part = i; }
+    renderParts();
+    const p = l.parts[i];
+    $('frame').src = `https://drive.google.com/file/d/${p.id}/preview`;
+    $('openTab').href = `https://drive.google.com/file/d/${p.id}/view`;
+    updateSyncUI();
+  }
+
+  function applySeek() {
+    const v = $('video');
+    if (!v || !v.dataset.src) return;
+    const s = PLAYER.seek;
+    if (s == null) return;
+    if (v.readyState < 1) return;   // loadedmetadata 에서 다시 시도
+    PLAYER.seek = null;
+    try {
+      const dur = isFinite(v.duration) ? v.duration : 0;
+      const t = Math.max(0, dur ? Math.min(s, Math.max(0, dur - 0.2)) : s);
+      if (Math.abs(v.currentTime - t) > 0.25) v.currentTime = t;
+    } catch (e) {}
+  }
+
+  function ensureNative() {
+    if (!isNative() || !hasParts() || !GOOGLE.token || !SW.controlling) return;
+    if (PLAYER.error) return;
+    const v = $('video');
+    const want = 'drive-stream/' + encodeURIComponent(S.lesson.parts[S.part].id);
+    if (v.dataset.src !== want) loadNative(S.part, { seek: 0 });
+  }
+
+  /* ── <video> 이벤트 ↔ 자막 ─────────────────────────────── */
+  let videoBound = false;
+  function bindVideo() {
+    if (videoBound) return;
+    videoBound = true;
+    const v = $('video');
+    v.addEventListener('play', () => { PLAYER.error = ''; hideNotice(); startLoop(); updateSyncUI(); });
+    v.addEventListener('pause', () => { stopLoop(); tick(); updateSyncUI(); });
+    v.addEventListener('timeupdate', () => { if (v.paused) tick(); });
+    v.addEventListener('seeked', () => { tick(true); });
+    v.addEventListener('loadedmetadata', () => { applySeek(); tick(true); });
+    v.addEventListener('durationchange', applySeek);
+    v.addEventListener('ratechange', updateSyncUI);
+    v.addEventListener('ended', onEnded);
+    v.addEventListener('error', onVideoError);
+    v.addEventListener('progress', () => { /* 버퍼링 상태는 브라우저 컨트롤이 표시 */ });
+  }
+
+  function startLoop() {
+    stopLoop();
+    const step = () => {
+      if (!isNative()) return;
+      const v = $('video');
+      tick();
+      if (v && !v.paused && !v.ended) PLAYER.raf = requestAnimationFrame(step);
+    };
+    PLAYER.raf = requestAnimationFrame(step);
+  }
+
+  function stopLoop() {
+    if (PLAYER.raf) cancelAnimationFrame(PLAYER.raf);
+    PLAYER.raf = 0;
+  }
+
+  function tick(force) {
+    if (!isNative()) return;
+    const v = $('video');
+    if (!v || !v.dataset.src) return;
+    const g = partStart(S.part) + (v.currentTime || 0);
+    paintAt(g, force);
+    updateTimeUI(g);
+  }
+
+  function onEnded() {
+    const l = S.lesson;
+    if (!l || !l.parts) return;
+    if (S.part < l.parts.length - 1) {
+      const next = S.part + 2;
+      loadNative(S.part + 1, { seek: 0, autoplay: true });
+      toast(`${next}부로 이어서 재생`);
+    } else {
+      updateSyncUI();
+    }
+  }
+
+  function onVideoError() {
+    const v = $('video');
+    if (!v || !v.dataset.src) return;
+    PLAYER.error = 'media';
+    const code = v.error ? v.error.code : 0;
+    stopLoop();
+    if (!GOOGLE.token || GOOGLE.state !== 'in') {
+      showNotice({
+        title: 'Google 연결이 필요해요',
+        sub: '로그인하면 아이폰 기본 플레이어로 바로 재생됩니다.',
+        action: 'Google 로그인',
+        onAction: signIn,
+        alt: '드라이브 뷰어로 보기',
+        onAlt: useDriveMode
+      });
+    } else {
+      showNotice({
+        title: '영상을 불러오지 못했어요',
+        sub: `연결을 갱신하거나 드라이브 뷰어로 열어 보세요. (오류 ${code})`,
+        action: '다시 연결',
+        onAction: signIn,
+        alt: '드라이브 뷰어로 보기',
+        onAlt: useDriveMode
+      });
+    }
+  }
+
+  function useDriveMode() {
+    S.prefs.player = 'drive';
+    save(LS.prefs, S.prefs);
+    applyMode({ force: true, seek: 0 });
+  }
+
+  function jumpToPart(k) {
+    const l = S.lesson;
+    if (!l || !l.parts) return;
+    k = Math.max(0, Math.min(l.parts.length - 1, k));
+    if (isNative()) {
+      const v = $('video');
+      const playing = !!(v && !v.paused);
+      S.active = -1;
+      loadNative(k, { seek: 0, autoplay: playing });
+    } else {
+      S.active = -1;
+      SYNC.active = -1;
+      paintActive(-1);
+      loadDrive(k);
+      setElapsed(partStart(k));
+      syncApply(true);
+    }
+    updateSyncUI();
+  }
+
+  /* ── 안내 오버레이 ─────────────────────────────────────── */
+  function showNotice(o) {
+    $('vnTitle').textContent = o.title || '';
+    $('vnSub').textContent = o.sub || '';
+    $('vnSub').hidden = !o.sub;
+    const b = $('vnBtn');
+    b.hidden = !o.action;
+    b.textContent = o.action || '';
+    noticeAction = o.onAction || null;
+    const a = $('vnAlt');
+    a.hidden = !o.alt;
+    a.textContent = o.alt || '';
+    noticeAlt = o.onAlt || null;
+    $('videoNotice').hidden = false;
+  }
+
+  function hideNotice() {
+    $('videoNotice').hidden = true;
+    noticeAction = null;
+    noticeAlt = null;
+  }
+
+  function updateNotice() {
+    if (!isNative() || !hasParts()) { hideNotice(); return; }
+    const v = $('video');
+    if (PLAYER.error === 'auth') return;
+    if (!GOOGLE.token) {
+      showNotice({
+        title: 'Google로 로그인하면 아이폰 기본 플레이어로 재생됩니다',
+        sub: '영상과 자막이 자동으로 맞춰지고, 줄을 누르면 그 장면으로 갑니다.',
+        action: 'Google 로그인',
+        onAction: signIn,
+        alt: '드라이브 뷰어로 보기',
+        onAlt: useDriveMode
+      });
+      return;
+    }
+    if (!SW.controlling) {
+      if (nativePossible()) {
+        showNotice({ title: '플레이어를 준비하는 중…', sub: '잠시만 기다려 주세요.' });
+      } else {
+        showNotice({
+          title: '이 브라우저에서는 기본 플레이어를 쓸 수 없어요',
+          sub: '드라이브 뷰어로 재생합니다.',
+          action: '드라이브 뷰어로 보기',
+          onAction: useDriveMode
+        });
+      }
+      return;
+    }
+    if (PLAYER.error === 'media') return;
+    if (!v || !v.dataset.src) { ensureNative(); return; }
+    hideNotice();
+  }
+
   /* ── 레슨 선택 ─────────────────────────────────────────── */
   function selectLesson(id) {
     const l = S.data.lessons.find((x) => x.id === id);
     if (!l) return;
-    S.lesson = l; S.active = -1; S.query = ''; S.bmOnly = false; S.part = 0;
     syncStop(true);
+    stopLoop();
+    S.lesson = l; S.active = -1; S.query = ''; S.bmOnly = false; S.part = 0;
+    PLAYER.error = '';
+    PLAYER.seek = null;
     $('search').value = '';
     $('search').disabled = !l.cues || !l.cues.length;
     const toolsBox = $('searchToggle').closest('.subs-tools');
@@ -431,21 +1088,10 @@
     }
     syncDoneBtn();
 
-    // 영상
-    const frame = $('videoFrame'), iframe = $('video');
-    const parts = l.parts || [];
-    if (parts.length) {
-      frame.classList.add('has-video');
-      setPart(0);
-    } else {
-      frame.classList.remove('has-video');
-      iframe.removeAttribute('src');
-      $('parts').textContent = '';
-      $('openTab').hidden = true;
-    }
-    $('openTab').hidden = !parts.length;
-    $('fsBtn').hidden = !parts.length;
-    if (!parts.length) setFullscreen(false);
+    // 영상 — 레슨이 바뀌면 1부부터
+    clearNative();
+    $('frame').removeAttribute('src');
+    applyMode({ force: true, seek: 0 });
 
     // 텍스트 레슨
     const tl = $('textLesson'), subs = $('subs');
@@ -456,52 +1102,28 @@
       const c = $('subsCount'); if (c) c.textContent = '텍스트 레슨';
       const ph = $('videoEmpty'); if (ph) ph.innerHTML = '<p>이 레슨은 영상이 없는<br>텍스트 레슨입니다.</p>';
     } else {
-      tl.hidden = true; tl.textContent = ''; subs.hidden = false;
+      tl.hidden = true; tl.textContent = '';
+      subs.hidden = false;
       const ph = $('videoEmpty'); if (ph) ph.innerHTML = '<p>왼쪽 목록에서 레슨을 고르면<br>여기에 영상이 나타납니다.</p>';
       renderSubs();
     }
     $('subs').scrollTop = 0;
     renderDrawer();
+    updateSyncUI();
   }
 
-  function setPart(i) {
-    const l = S.lesson; if (!l || !l.parts || !l.parts.length) return;
-    i = Math.max(0, Math.min(l.parts.length - 1, i));
-    S.part = i;
-    const p = l.parts[i];
-    $('video').src = `https://drive.google.com/file/d/${p.id}/preview`;
-    $('openTab').href = `https://drive.google.com/file/d/${p.id}/view`;
-    const box = $('parts');
-    box.textContent = '';
-    l.parts.forEach((pp, k) => {
-      const b = el('button', 'part-btn', l.parts.length > 1 ? `${k + 1}부 · ${fmt(pp.dur)}` : `영상 · ${fmt(pp.dur)}`);
-      if (k === i) b.classList.add('active');
-      b.addEventListener('click', () => jumpToPart(k));
-      box.appendChild(b);
-    });
-  }
-
-  /* ── 자막 ──────────────────────────────────────────────── */
-  function partOfTime(t) {
-    const l = S.lesson;
-    if (!l || !l.parts || l.parts.length < 2 || !l.partEdges) return 0;
-    let k = 0;
-    for (let i = 0; i < l.partEdges.length; i++) if (t >= l.partEdges[i]) k = i + 1;
-    return k;
-  }
-
-  /* ── 싱크 타이머 동작 ──────────────────────────────────── */
+  /* ── 자막 인덱스 ───────────────────────────────────────── */
   const lessonCues = () => (S.lesson && S.lesson.cues) || null;
 
-  // 레슨 전체 길이 (파트 합계)
   function lessonEnd() {
     const l = S.lesson; if (!l) return 0;
-    if (l.dur) return l.dur;
+    const t = totalDur();
+    if (t) return t;
     const c = l.cues;
     return c && c.length ? c[c.length - 1][0] + 5 : 0;
   }
 
-  // elapsed 에 해당하는 큐 인덱스: cue.t <= elapsed < nextCue.t
+  // t 에 해당하는 큐: cue.t <= t < nextCue.t (마지막 줄은 8초만 유지)
   function cueIndexAt(t) {
     const cues = lessonCues();
     if (!cues || !cues.length) return -1;
@@ -512,17 +1134,8 @@
       if (cues[mid][0] <= t) { ans = mid; lo = mid + 1; }
       else hi = mid - 1;
     }
+    if (ans === cues.length - 1 && t > cues[ans][0] + 8) return -1;
     return ans;
-  }
-
-  // 파트 k의 시작 시각 = 앞 파트들의 누적 길이(경계선)
-  function partStart(k) {
-    const l = S.lesson; if (!l || !l.parts || !l.parts.length) return 0;
-    if (k <= 0) return 0;
-    if (l.partEdges && l.partEdges[k - 1] != null) return l.partEdges[k - 1];
-    let acc = 0;
-    for (let i = 0; i < k && i < l.parts.length; i++) acc += Math.max(l.parts[i].dur || 0, 1);
-    return acc;
   }
 
   function setElapsed(t) {
@@ -552,20 +1165,43 @@
     if (align) scrollRowTo(row, align);
   }
 
+  function paintAt(t, force) {
+    const i = cueIndexAt(t);
+    if (i === S.active && !force) return;
+    S.active = i;
+    paintActive(i, SYNC.autoScroll ? 'top' : null);
+  }
+
+  /* ── 재생 ──────────────────────────────────────────────── */
+  function togglePlay() {
+    if (isNative()) {
+      const v = $('video');
+      if (!v.dataset.src) { ensureNative(); updateNotice(); return; }
+      if (v.paused || v.ended) {
+        if (v.ended) { try { v.currentTime = 0; } catch (e) {} }
+        const pr = v.play();
+        if (pr && pr.catch) pr.catch(() => toast('재생을 시작하지 못했어요. 한 번 더 눌러 주세요.'));
+      } else {
+        v.pause();
+      }
+      return;
+    }
+    syncPlayToggle();
+  }
+
+  /* ── 수동 타이머 (드라이브 뷰어 폴백) ──────────────────── */
   function syncApply(force) {
     const cues = lessonCues();
     if (!cues || !cues.length) { SYNC.active = -1; S.active = -1; paintActive(-1); return; }
     const i = cueIndexAt(syncElapsed());
     if (i === SYNC.active && !force) return;
     SYNC.active = i;
-    // 파트는 타이머 시각 기준으로 판단 — 파트 경계를 넘으면 그 파트 영상으로 전환
     const l = S.lesson;
     const multi = !!(l && l.parts && l.parts.length > 1);
     if (multi) {
       const kp = partOfTime(syncElapsed());
-      if (kp !== S.part) setPart(kp);
+      if (kp !== S.part) loadDrive(kp);
     }
-    // 지금 보고 있는 파트에 속하지 않는 줄(이전 파트 꼬리)은 하이라이트하지 않음
     const show = i >= 0 && (!multi || partOfTime(cues[i][0]) === S.part) ? i : -1;
     S.active = show;
     paintActive(show, show >= 0 && SYNC.autoScroll ? 'top' : null);
@@ -574,19 +1210,41 @@
   function updateSyncUI() {
     const l = S.lesson;
     const hasCues = !!(l && l.cues && l.cues.length) && !l.textHtml;
+    const native = isNative();
+    const v = $('video');
     const play = $('syncPlay');
     if (!play) return;
-    play.disabled = !hasCues;
-    $('syncReset').disabled = !hasCues;
-    $('syncSpeed').disabled = !hasCues;
+    play.disabled = native ? !hasParts() : !hasCues;
+    $('syncReset').disabled = !hasParts();
+    $('syncSpeed').disabled = !hasParts();
     $('syncScroll').disabled = !hasCues;
-    play.setAttribute('aria-pressed', String(SYNC.running));
-    const playLbl = play.querySelector('.lbl');
-    if (playLbl) playLbl.textContent = SYNC.running ? '일시정지' : '싱크 시작';
-    $('syncBar').classList.toggle('is-live', SYNC.running);
-    const t = syncElapsed();
-    const sec = Math.floor(t);
-    if (sec !== SYNC.shownSec) { SYNC.shownSec = sec; $('syncTime').textContent = fmt(t); }
+    const running = native ? (!!v && !!v.dataset.src && !v.paused && !v.ended) : SYNC.running;
+    play.setAttribute('aria-pressed', String(running));
+    const lbl = play.querySelector('.lbl');
+    if (lbl) lbl.textContent = running ? '일시정지' : '재생';
+    $('syncBar').classList.toggle('is-live', running);
+    const want = native ? (v && v.playbackRate ? v.playbackRate : 1) : SYNC.speed;
+    const sel = $('syncSpeed');
+    if (sel && Math.abs(Number(sel.value) - want) > 0.01) {
+      const opt = [...sel.options].find((o) => Math.abs(Number(o.value) - want) < 0.01);
+      if (opt) sel.value = opt.value;
+    }
+    updateTimeUI();
+  }
+
+  function updateTimeUI(t) {
+    const box = $('syncTime');
+    if (!box) return;
+    let val;
+    if (t != null) val = t;
+    else if (isNative()) {
+      const v = $('video');
+      val = partStart(S.part) + ((v && v.currentTime) || 0);
+    } else val = syncElapsed();
+    const sec = Math.floor(val);
+    if (sec === PLAYER.shownSec) return;
+    PLAYER.shownSec = sec;
+    box.textContent = fmt(val);
   }
 
   function syncLoop() {
@@ -596,7 +1254,7 @@
       setElapsed(end);
       SYNC.running = false;
       SYNC.raf = 0;
-      syncApply();
+      syncApply(true);
       updateSyncUI();
       return;
     }
@@ -625,52 +1283,53 @@
     SYNC.raf = requestAnimationFrame(syncLoop);
   }
 
-  function syncReset() {
-    setElapsed(partStart(S.part));
-    syncApply(true);
-    updateSyncUI();
-  }
-
   function syncStop(zero) {
     SYNC.running = false;
     if (SYNC.raf) cancelAnimationFrame(SYNC.raf);
     SYNC.raf = 0;
     SYNC.active = -1;
-    SYNC.shownSec = -1;
     setElapsed(zero === false ? SYNC.base : 0);
     updateSyncUI();
   }
 
-  // 자막 줄(타임스탬프) 클릭 → 그 줄 시각으로 타이머 점프
+  // 자막 줄(타임스탬프) 클릭 → 그 장면으로 이동
   function jumpToCue(i) {
     const l = S.lesson;
     if (!l || !l.cues || !l.cues[i]) return;
     const t = l.cues[i][0];
+
+    if (isNative()) {
+      const k = partOfTime(t);
+      const local = Math.max(0, t - partStart(k));
+      const v = $('video');
+      const playing = !!(v && !v.paused && !v.ended);
+      if (k !== S.part) {
+        loadNative(k, { seek: local, autoplay: playing });
+      } else if (v && v.dataset.src) {
+        PLAYER.seek = local;
+        applySeek();
+      } else {
+        ensureNative();
+      }
+      S.active = i;
+      paintActive(i, SYNC.autoScroll ? 'top' : 'center');
+      updateTimeUI(t);
+      updateSyncUI();
+      return;
+    }
+
+    if (l.parts && l.parts.length > 1) {
+      const k = partOfTime(t);
+      if (k !== S.part) loadDrive(k);
+    }
     setElapsed(t);
     SYNC.active = i;
     S.active = i;
     paintActive(i, SYNC.autoScroll ? 'top' : 'center');
-    if (l.parts && l.parts.length > 1) {
-      const k = partOfTime(t);
-      if (k !== S.part) setPart(k);
-    }
     updateSyncUI();
   }
 
-  // 파트 버튼 → 그 파트 경계 시각으로 타이머 이동
-  function jumpToPart(k) {
-    const l = S.lesson;
-    if (!l || !l.parts || !l.parts.length) return;
-    k = Math.max(0, Math.min(l.parts.length - 1, k));
-    SYNC.active = -1;
-    S.active = -1;
-    paintActive(-1);
-    setPart(k);
-    setElapsed(partStart(k));
-    syncApply(true);
-    updateSyncUI();
-  }
-
+  /* ── 자막 목록 ─────────────────────────────────────────── */
   function renderSubs() {
     const l = S.lesson, box = $('subs');
     box.textContent = '';
@@ -683,8 +1342,7 @@
     const q = S.query.toLowerCase();
     const myBm = new Set(S.bm[l.id] || []);
     let shown = 0;
-    const edges = l.partEdges || [];
-    // 파트 경계가 되는 첫 큐 인덱스 계산
+    const edges = partEdges();
     const edgeIdx = new Map();
     edges.forEach((t, k) => {
       const idx = l.cues.findIndex((c) => c[0] >= t);
@@ -694,7 +1352,6 @@
       const [t, ko, en] = c;
       if (S.bmOnly && !myBm.has(i)) return;
       if (q && !(ko.toLowerCase().includes(q) || (en || '').toLowerCase().includes(q))) return;
-      // 파트 경계 표시
       if (edgeIdx.has(i) && !q && !S.bmOnly) {
         const e = edgeIdx.get(i);
         box.appendChild(el('div', 'part-div', `── ${e.part}부 시작 · ${fmt(e.t)} ──`));
@@ -735,27 +1392,12 @@
     return safe.replace(re, (m) => `<mark>${m}</mark>`);
   }
 
-  function activate(i, scroll) {
-    const l = S.lesson; if (!l || !l.cues || !l.cues[i]) return;
-    S.active = i;
-    const box = $('subs');
-    box.querySelectorAll('.cue.active').forEach((n) => n.classList.remove('active'));
-    const row = box.querySelector(`.cue[data-i="${i}"]`);
-    if (row) {
-      row.classList.add('active');
-      if (scroll) scrollRowTo(row, 'center');
-    }
-    const k = partOfTime(l.cues[i][0]);
-    if (l.parts && l.parts.length > 1 && k !== S.part) setPart(k);
-  }
-
   function stepCue(d) {
     const l = S.lesson; if (!l || !l.cues) return;
     let i = S.active + d;
     if (i < 0) i = 0;
     if (i >= l.cues.length) i = l.cues.length - 1;
     if (S.query || S.bmOnly) {
-      // 보이는 줄 중에서 이동
       const visible = [...$('subs').querySelectorAll('.cue')].map((n) => +n.dataset.i);
       if (!visible.length) return;
       const at = visible.indexOf(S.active);

@@ -8,7 +8,8 @@
 <meta name="theme-color" content="#09090b">
 <meta name="color-scheme" content="dark">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
@@ -40,6 +41,17 @@
       <div id="curMeta" class="cur-meta"></div>
     </div>
     <div class="top-right">
+      <button id="authBtn" class="btn-chip auth-btn" type="button" data-state="out" aria-live="polite"
+              title="Google 계정으로 드라이브 영상 재생">
+        <span class="auth-dot" aria-hidden="true"></span>
+        <svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span class="lbl">Google 로그인</span>
+      </button>
       <div class="progress-wrap" title="학습 완료">
         <div class="progress"><div id="progBar" class="progress-bar"></div></div>
         <span id="progTxt" class="prog-txt">0/53</span>
@@ -54,12 +66,19 @@
   <main class="split">
     <!-- 영상 -->
     <section class="pane pane-video">
-      <div class="video-frame" id="videoFrame">
+      <div class="video-frame" id="videoFrame" data-mode="none">
         <div class="video-empty" id="videoEmpty">
           <p>왼쪽 목록에서 레슨을 고르면<br>여기에 영상이 나타납니다.</p>
         </div>
-        <iframe id="video" title="강의 영상" allow="autoplay; fullscreen"
+        <video id="video" class="video-el" controls playsinline preload="metadata" title="강의 영상"></video>
+        <iframe id="frame" class="frame-el" title="강의 영상 (드라이브 뷰어)" allow="autoplay; fullscreen"
                 allowfullscreen referrerpolicy="no-referrer"></iframe>
+        <div id="videoNotice" class="video-notice" hidden>
+          <div class="vn-title" id="vnTitle"></div>
+          <div class="vn-sub" id="vnSub"></div>
+          <button id="vnBtn" class="btn-solid" type="button" hidden></button>
+          <button id="vnAlt" class="btn-link" type="button" hidden></button>
+        </div>
         <button id="fsClose" class="fs-close" type="button" aria-label="크게 보기 닫기" hidden>
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           <span>닫기</span>
@@ -68,6 +87,10 @@
       <div class="video-bar">
         <div id="parts" class="parts"></div>
         <div class="video-actions">
+          <button id="modeBtn" class="btn-chip mode-btn" type="button" data-mode="native"
+                  title="플레이어 방식: 기본 플레이어 ↔ 드라이브 뷰어">
+            <span class="lbl">기본 플레이어</span>
+          </button>
           <button id="fsBtn" class="btn-icon sm fs-toggle" type="button" aria-pressed="false"
                   aria-label="크게 보기" title="크게 보기">
             <svg class="ic ic-max" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
@@ -88,6 +111,7 @@
           <span><kbd>j</kbd><kbd>k</kbd> 줄 이동</span>
           <span><kbd>b</kbd> 북마크</span>
           <span><kbd>/</kbd> 자막 검색</span>
+          <span>줄 클릭 = 그 장면으로</span>
         </div>
       </div>
       <div id="lessonNote" class="lesson-note" hidden></div>
@@ -110,19 +134,19 @@
           </button>
           <div id="subsCount" class="subs-count"></div>
         </div>
-        <div class="sync-bar" id="syncBar" data-ver="sync4" role="group" aria-label="자막 싱크">
+        <div class="sync-bar" id="syncBar" data-ver="sync5" role="group" aria-label="재생 · 자막 싱크">
           <button id="syncPlay" class="btn-sync primary" type="button" aria-pressed="false"
-                  title="자막 싱크 타이머 시작 / 일시정지">
+                  title="재생 / 일시정지">
             <svg class="ic ic-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7 4 20 12 7 20" fill="currentColor" stroke="none"/></svg>
             <svg class="ic ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></svg>
-            <span class="lbl">싱크 시작</span>
+            <span class="lbl">재생</span>
           </button>
           <button id="syncReset" class="btn-icon sm" type="button"
-                  title="현재 파트 시작 시각으로 초기화" aria-label="현재 파트 시작으로 리셋">
+                  title="이 파트 처음으로" aria-label="이 파트 처음으로">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           </button>
-          <span id="syncTime" class="sync-time" title="경과 시간" aria-live="off">00:00</span>
-          <select id="syncSpeed" class="sync-speed" title="타이머 배속" aria-label="타이머 배속">
+          <span id="syncTime" class="sync-time" title="레슨 전체 시각" aria-live="off">00:00</span>
+          <select id="syncSpeed" class="sync-speed" title="재생 배속" aria-label="재생 배속">
             <option value="0.75">0.75x</option>
             <option value="1" selected>1.0x</option>
             <option value="1.25">1.25x</option>
@@ -158,12 +182,13 @@
     <nav id="lessonList" class="lesson-list"></nav>
     <div class="drawer-foot">
       <button id="resetBtn" class="ghost-btn" type="button">학습 진도 초기화</button>
+      <button id="gSignOut" class="ghost-btn" type="button" hidden>Google 연결 해제</button>
       <button id="lockBtn" class="ghost-btn" type="button">잠그기</button>
     </div>
   </div>
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>
