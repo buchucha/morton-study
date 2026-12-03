@@ -700,7 +700,7 @@
   }
 
   /* ══ 플레이어 ═══════════════════════════════════════════ */
-  const PLAYER = { mode: 'none', seek: null, error: '', raf: 0, shownSec: -1 };
+  const PLAYER = { mode: 'none', seek: null, error: '', raf: 0, shownSec: -1, g: 0 };
   let noticeAction = null, noticeAlt = null;
 
   const hasParts = () => !!(S.lesson && S.lesson.parts && S.lesson.parts.length);
@@ -822,6 +822,7 @@
     const l = S.lesson, v = $('video');
     if (!l || !l.parts || !l.parts[i]) return;
     if (i !== S.part) { S.part = i; renderParts(); }
+    PLAYER.g = partStart(S.part) + (o.seek != null ? Math.max(0, o.seek) : 0);
     if (!GOOGLE.token || !SW.controlling) {
       clearNative();
       updateNotice();
@@ -921,6 +922,7 @@
     const v = $('video');
     if (!v || !v.dataset.src) return;
     const g = partStart(S.part) + (v.currentTime || 0);
+    PLAYER.g = g;
     paintAt(g, force);
     updateTimeUI(g);
   }
@@ -1053,6 +1055,7 @@
     S.lesson = l; S.active = -1; S.query = ''; S.bmOnly = false; S.part = 0;
     PLAYER.error = '';
     PLAYER.seek = null;
+    PLAYER.g = 0;
     $('search').value = '';
     $('search').disabled = !l.cues || !l.cues.length;
     const toolsBox = $('searchToggle').closest('.subs-tools');
@@ -1232,8 +1235,7 @@
     let val;
     if (t != null) val = t;
     else if (isNative()) {
-      const v = $('video');
-      val = partStart(S.part) + ((v && v.currentTime) || 0);
+      val = PLAYER.g || 0;
     } else val = syncElapsed();
     const sec = Math.floor(val);
     if (sec === PLAYER.shownSec) return;
@@ -1306,6 +1308,7 @@
         ensureNative();
       }
       S.active = i;
+      PLAYER.g = t;
       paintActive(i, SYNC.autoScroll ? 'top' : 'center');
       updateTimeUI(t);
       updateSyncUI();
