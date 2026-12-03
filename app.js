@@ -1525,6 +1525,7 @@
       if (e.button != null && e.button !== 0) return;
       e.preventDefault();
       SPLIT.drag = true;
+      try { sp.focus({ preventScroll: true }); } catch (_) {}
       // 드래그 중에는 iframe/video 가 포인터를 가로채지 않게 body 클래스로 막는다.
       document.body.classList.add('split-drag');
       sp.classList.add('is-drag');
