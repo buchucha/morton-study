@@ -465,10 +465,8 @@
     return true;
   }
 
-  loadSavedToken();
-  waitForGis();
-  setupServiceWorker();
-  autoUnlock();
+  // 초기화 호출은 이 파일 맨 끝(IIFE 마지막)에서 한다 —
+  // 모든 const 선언이 끝난 뒤여야 안전하다.
 
   $('lockBtn').addEventListener('click', () => {
     syncStop(true);
@@ -1422,4 +1420,12 @@
     if (star) star.setAttribute('aria-label', arr.has(i) ? '북마크 해제' : '북마크');
     if (S.bmOnly) renderSubs();
   }
+
+  /* ── 시작 ────────────────────────────────────────────────
+     모든 선언이 끝난 지점에서 부트스트랩한다. (위쪽에서 호출하면
+     아직 초기화되지 않은 const 를 건드려 TDZ 오류가 난다) */
+  loadSavedToken();
+  waitForGis();
+  setupServiceWorker();
+  autoUnlock();
 })();
