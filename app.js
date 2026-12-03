@@ -111,7 +111,8 @@
     done: 'morton.done.v1',
     bm: 'morton.bookmarks.v1',
     prefs: 'morton.prefs.v1',
-    last: 'morton.lastLesson.v1'
+    last: 'morton.lastLesson.v1',
+    split: 'morton.split.v1'
   };
   const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -505,6 +506,7 @@
   function bindOnce() {
     if (bound) return;
     bound = true;
+    initSplit();
     $('drawerBtn').addEventListener('click', () => openDrawer(true));
     $('fsBtn').addEventListener('click', () => setFullscreen(!$('videoFrame').classList.contains('is-fs')));
     $('fsClose').addEventListener('click', () => setFullscreen(false));
@@ -731,6 +733,11 @@
     let k = 0;
     for (let i = 0; i < e.length; i++) if (t >= e[i]) k = i + 1;
     return k;
+  }
+
+  // 큐 시각은 레슨 전체 누적 시간이지만 화면에는 각 파트 0:00 기준으로 보여 준다.
+  function cueLocal(t) {
+    return Math.max(0, t - partStart(partOfTime(t)));
   }
 
   function totalDur() {
@@ -1166,7 +1173,13 @@
   }
 
   function paintAt(t, force) {
-    const i = cueIndexAt(t);
+    let i = cueIndexAt(t);
+    // 다중 파트 레슨에서는 지금 재생 중인 파트에 속한 줄만 활성으로 둔다.
+    // (파트 경계의 반올림 오차로 앞 파트 마지막 줄이 남아 보이는 것을 막는다)
+    if (i >= 0 && hasParts()) {
+      const cues = lessonCues();
+      if (cues && partOfTime(cues[i][0]) !== S.part) i = -1;
+    }
     if (i === S.active && !force) return;
     S.active = i;
     paintActive(i, SYNC.autoScroll ? 'top' : null);
@@ -1240,10 +1253,13 @@
     else if (isNative()) {
       val = PLAYER.g || 0;
     } else val = syncElapsed();
-    const sec = Math.floor(val);
+    // 영상 플레이어는 파트마다 0:00부터 시작하므로 시계도 현재 파트 기준으로 보여 준다.
+    const base = hasParts() ? partStart(S.part) : 0;
+    const local = Math.max(0, val - base);
+    const sec = Math.floor(local);
     if (sec === PLAYER.shownSec) return;
     PLAYER.shownSec = sec;
-    box.textContent = fmt(val);
+    box.textContent = fmt(local);
   }
 
   function syncLoop() {
@@ -1342,25 +1358,33 @@
     const q = S.query.toLowerCase();
     const myBm = new Set(S.bm[l.id] || []);
     let shown = 0;
+    // 파트 경계 → 그 파트 첫 줄 위치. 파트마다 시각이 0:00부터 다시 시작한다.
     const edges = partEdges();
-    const edgeIdx = new Map();
+    const startAt = new Map();
+    const tailParts = [];
     edges.forEach((t, k) => {
+      const partNo = k + 2;
       const idx = l.cues.findIndex((c) => c[0] >= t);
-      if (idx > 0) edgeIdx.set(idx, { part: k + 2, t: l.cues[idx][0] });
+      if (idx >= 0) {
+        const arr = startAt.get(idx) || [];
+        arr.push(partNo);
+        startAt.set(idx, arr);
+      } else {
+        tailParts.push(partNo);   // 이 파트에는 자막이 없다(원본 자막 누락)
+      }
     });
     l.cues.forEach((c, i) => {
       const [t, ko, en] = c;
       if (S.bmOnly && !myBm.has(i)) return;
       if (q && !(ko.toLowerCase().includes(q) || (en || '').toLowerCase().includes(q))) return;
-      if (edgeIdx.has(i) && !q && !S.bmOnly) {
-        const e = edgeIdx.get(i);
-        box.appendChild(el('div', 'part-div', `── ${e.part}부 시작 · ${fmt(e.t)} ──`));
+      if (startAt.has(i) && !q && !S.bmOnly) {
+        box.appendChild(el('div', 'part-div', `── ${startAt.get(i).join('·')}부 시작 ──`));
       }
       const row = el('div', 'cue');
       if (i === S.active) row.classList.add('active');
       if (myBm.has(i)) row.classList.add('bookmarked');
       row.dataset.i = String(i);
-      const ts = el('div', 't', fmt(t));
+      const ts = el('div', 't', fmt(cueLocal(t)));
       const star = el('div', 'star');
       star.innerHTML = ICONS.star;
       star.setAttribute('role', 'button');
@@ -1381,6 +1405,9 @@
       shown++;
     });
     if (!shown) box.appendChild(el('div', 'empty-subs', S.bmOnly ? '북마크한 줄이 없습니다.' : '검색 결과가 없습니다.'));
+    if (tailParts.length && !q && !S.bmOnly) {
+      box.appendChild(el('div', 'part-div', `── ${tailParts.join('·')}부 시작 · 자막 없음 ──`));
+    }
     $('subsCount').textContent = (S.query || S.bmOnly)
       ? `${shown} / ${l.cues.length}줄`
       : `${l.cues.length}줄`;
@@ -1419,6 +1446,109 @@
     const star = row && row.querySelector('.star');
     if (star) star.setAttribute('aria-label', arr.has(i) ? '북마크 해제' : '북마크');
     if (S.bmOnly) renderSubs();
+  }
+
+  /* ── 데스크톱 분할 리사이저 ──────────────────────────────
+     왼쪽 영상과 오른쪽 자막 사이의 세로 핸들을 끌어 너비를 정한다.
+     데스크톱(≥861px, 세로 2단 레이아웃)에서만 동작하고 모바일은 건드리지 않는다. */
+  const SPLIT = { ratio: null, left: 0, drag: false };
+
+  function splitParts() {
+    const box = document.querySelector('.split');
+    const sp = $('splitter');
+    return box && sp ? { box, sp } : null;
+  }
+
+  function splitLimits(width) {
+    const handle = 7;
+    const avail = Math.max(0, width - handle);
+    let min = 320;              // 영상 최소 너비
+    let max = avail - 340;      // 자막 최소 너비
+    if (max < min) { min = max = Math.round(avail / 2); }
+    return { min: Math.max(0, min), max: Math.max(0, max), avail };
+  }
+
+  function applySplitPx(px, opts) {
+    const p = splitParts();
+    if (!p) return;
+    const width = p.box.getBoundingClientRect().width;
+    if (!width) return;
+    const lim = splitLimits(width);
+    const left = Math.round(Math.min(lim.max, Math.max(lim.min, px)));
+    p.box.style.setProperty('--split-left', left + 'px');
+    SPLIT.left = left;
+    if (lim.avail > 0) {
+      const pct = Math.round((left / lim.avail) * 100);
+      p.sp.setAttribute('aria-valuenow', String(pct));
+      p.sp.setAttribute('aria-valuetext', `영상 ${pct}%`);
+      if (opts && opts.save) { SPLIT.ratio = left / lim.avail; save(LS.split, SPLIT.ratio); }
+    }
+  }
+
+  function restoreSplit() {
+    const p = splitParts();
+    if (!p) return;
+    if (!window.matchMedia('(min-width:861px)').matches) { p.box.style.removeProperty('--split-left'); return; }
+    const width = p.box.getBoundingClientRect().width;
+    if (!width) return;
+    const lim = splitLimits(width);
+    applySplitPx((SPLIT.ratio == null ? 0.52 : SPLIT.ratio) * lim.avail);
+  }
+
+  function initSplit() {
+    const p = splitParts();
+    if (!p) return;
+    const { box, sp } = p;
+    const saved = load(LS.split, null);
+    SPLIT.ratio = (typeof saved === 'number' && saved > 0.05 && saved < 0.95) ? saved : null;
+    const isDesktop = () => window.matchMedia('(min-width:861px)').matches;
+
+    const onMove = (e) => {
+      if (!SPLIT.drag) return;
+      const r = box.getBoundingClientRect();
+      applySplitPx(e.clientX - r.left - 3.5);
+      if (e.cancelable) e.preventDefault();
+    };
+    const onUp = () => {
+      if (!SPLIT.drag) return;
+      SPLIT.drag = false;
+      document.body.classList.remove('split-drag');
+      sp.classList.remove('is-drag');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      applySplitPx(SPLIT.left, { save: true });
+    };
+
+    sp.addEventListener('pointerdown', (e) => {
+      if (!isDesktop()) return;
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      SPLIT.drag = true;
+      // 드래그 중에는 iframe/video 가 포인터를 가로채지 않게 body 클래스로 막는다.
+      document.body.classList.add('split-drag');
+      sp.classList.add('is-drag');
+      try { sp.setPointerCapture(e.pointerId); } catch (_) {}
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+
+    const reset = () => {
+      const lim = splitLimits(box.getBoundingClientRect().width);
+      applySplitPx(lim.avail * 0.52, { save: true });
+    };
+    sp.addEventListener('dblclick', reset);
+    sp.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 48 : 16;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); applySplitPx(SPLIT.left - step, { save: true }); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); applySplitPx(SPLIT.left + step, { save: true }); }
+      else if (e.key === 'Enter' || e.key === 'Home') { e.preventDefault(); reset(); }
+    });
+
+    let rt = 0;
+    window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(restoreSplit, 120); });
+    restoreSplit();
   }
 
   /* ── 시작 ────────────────────────────────────────────────

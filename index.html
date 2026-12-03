@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#09090b">
 <meta name="color-scheme" content="dark">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -117,6 +117,13 @@
       <div id="lessonNote" class="lesson-note" hidden></div>
     </section>
 
+    <!-- 데스크톱 너비 조절 핸들 -->
+    <div id="splitter" class="splitter" role="separator" aria-orientation="vertical"
+         aria-label="영상과 자막의 너비 조절" aria-valuemin="0" aria-valuemax="100" aria-valuenow="52"
+         tabindex="0" title="끌어서 영상·자막 너비 조절 (더블클릭 초기화)">
+      <span class="splitter-grip" aria-hidden="true"></span>
+    </div>
+
     <!-- 자막 -->
     <section class="pane pane-subs">
       <div class="subs-bar">
@@ -145,7 +152,7 @@
                   title="이 파트 처음으로" aria-label="이 파트 처음으로">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           </button>
-          <span id="syncTime" class="sync-time" title="레슨 전체 시각" aria-live="off">00:00</span>
+          <span id="syncTime" class="sync-time" title="이 파트 0:00 기준 재생 시각" aria-live="off">00:00</span>
           <select id="syncSpeed" class="sync-speed" title="재생 배속" aria-label="재생 배속">
             <option value="0.75">0.75x</option>
             <option value="1" selected>1.0x</option>
@@ -189,6 +196,6 @@
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

@@ -128,6 +128,24 @@ h1,h2,h3,p{margin:0}
 
 /* ── 분할 ─────────────────────────────────────────────── */
 .split{flex:1 1 auto;display:grid;grid-template-columns:minmax(340px,52%) minmax(0,1fr);min-height:0}
+
+/* 데스크톱 분할 핸들 — 모바일(세로 2단)에서는 숨긴다 */
+.splitter{display:none}
+@media (min-width:861px){
+  .split{grid-template-columns:var(--split-left,52%) 7px minmax(0,1fr)}
+  .pane-subs{border-left:0}
+  .splitter{display:block;position:relative;z-index:6;cursor:col-resize;touch-action:none;
+    background:var(--bg);outline:none}
+  .splitter::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;
+    transform:translateX(-50%);background:var(--border);transition:background .15s}
+  .splitter:hover::before,.splitter:focus-visible::before,.splitter.is-drag::before{background:var(--border-strong)}
+  .splitter-grip{position:absolute;left:50%;top:50%;width:5px;height:36px;border-radius:99px;
+    transform:translate(-50%,-50%);background:var(--border-strong);opacity:0;transition:opacity .15s}
+  .splitter:hover .splitter-grip,.splitter:focus-visible .splitter-grip,.splitter.is-drag .splitter-grip{opacity:1;background:#a1a1aa}
+  /* 드래그 중에는 iframe·video 가 포인터를 가로채지 않게 한다 */
+  body.split-drag{cursor:col-resize;user-select:none;-webkit-user-select:none}
+  body.split-drag iframe,body.split-drag video{pointer-events:none}
+}
 .pane{min-height:0;min-width:0;display:flex;flex-direction:column}
 .pane-video{background:var(--bg);align-self:start}
 .video-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden}
