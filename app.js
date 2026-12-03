@@ -353,20 +353,15 @@
   function onSwMessage(ev) {
     const d = (ev && ev.data) || {};
     if (d.type === 'morton-auth-required') {
-      GOOGLE.state = GOOGLE.token ? 'expired' : 'out';
+      const had = !!GOOGLE.token;
       GOOGLE.token = '';
       GOOGLE.exp = 0;
+      GOOGLE.pending = false;
+      GOOGLE.state = had ? 'expired' : 'out';
       persistToken();
-      PLAYER.error = 'auth';
+      PLAYER.error = '';
       updateAuthUI();
-      if (PLAYER.mode === 'native') {
-        showNotice({
-          title: 'Google 연결이 만료됐어요',
-          sub: '다시 연결하면 같은 자리에서 이어집니다.',
-          action: '다시 연결',
-          onAction: signIn
-        });
-      }
+      if (had) toast('Google 연결이 만료됐어요. 다시 연결해 주세요.');
       return;
     }
     if (d.type === 'morton-sw-hello' || d.type === 'morton-sw-token') SW.version = d.version || SW.version;
@@ -1020,7 +1015,6 @@
   function updateNotice() {
     if (!isNative() || !hasParts()) { hideNotice(); return; }
     const v = $('video');
-    if (PLAYER.error === 'auth') return;
     if (!GOOGLE.token) {
       showNotice({
         title: 'Google로 로그인하면 아이폰 기본 플레이어로 재생됩니다',
