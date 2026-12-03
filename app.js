@@ -8,6 +8,11 @@
 (() => {
   'use strict';
 
+  // 예기치 않은 스크립트 오류는 화면을 가리지 않고 기록만 남긴다(지원・디버깅용).
+  window.addEventListener('error', (e) => {
+    try { document.documentElement.dataset.err = (e.message || 'error') + ' @' + (e.lineno || 0); } catch (_) {}
+  });
+
   /* ── 암호 해제 ─────────────────────────────────────────── */
   const MAGIC = 'MRS1';
   const ITER = 250000;
