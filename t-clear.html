@@ -16,6 +16,7 @@
 <h1>기기 초기화 (임시 테스트용)</h1>
 <p>이 브라우저의 이 사이트 저장소(localStorage · IndexedDB · 캐시 · 서비스 워커)를 모두 지웁니다.</p>
 <button id="go">저장소 지우기</button>
+<button id="onlysync">동기화 키만 지우기</button>
 <pre id="out"></pre>
 <p><a href="./" id="back">학습 사이트로</a></p>
 <script>
@@ -57,6 +58,24 @@ document.getElementById('go').addEventListener('click', async () => {
     }
   } catch (e) {}
   log('done — 이제 학습 사이트를 열면 비밀번호를 묻습니다.');
+});
+document.getElementById('onlysync').addEventListener('click', () => {
+  out.textContent = '';
+  const req = indexedDB.open('morton.keys.v1', 1);
+  req.onupgradeneeded = () => {
+    const db = req.result;
+    if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
+  };
+  req.onsuccess = () => {
+    const db = req.result;
+    try {
+      const tx = db.transaction('keys', 'readwrite');
+      tx.objectStore('keys').delete('syncKey');
+      tx.oncomplete = () => { log('syncKey deleted (dataKey kept)'); db.close(); };
+      tx.onerror = () => { log('delete error'); db.close(); };
+    } catch (e) { log('tx error: ' + e.message); db.close(); }
+  };
+  req.onerror = () => log('open error');
 });
 </script>
 </body>
