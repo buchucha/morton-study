@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#09090b">
 <meta name="color-scheme" content="dark">
 <title>Morten · 동물치과 발치 학습</title>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -25,7 +25,7 @@
            placeholder="비밀번호" spellcheck="false" autofocus>
     <button id="unlockBtn" type="submit">열기</button>
     <p id="lockMsg" class="lock-msg" role="status"></p>
-    <p class="lock-foot">이 페이지는 암호화된 학습 자료입니다.<br>영상은 본인 Google 계정으로만 재생됩니다.</p>
+    <p class="lock-foot">이 페이지는 암호화된 학습 자료입니다.<br>영상은 본인 Google 계정으로만 재생됩니다.<br>완료 표시·북마크는 같은 비밀번호로 다른 기기와 이어집니다.</p>
   </form>
 </div>
 
@@ -188,6 +188,15 @@
     </div>
     <nav id="lessonList" class="lesson-list"></nav>
     <div class="drawer-foot">
+      <button id="syncChip" class="ghost-btn sync-chip" type="button" data-state="idle">
+        <span class="sync-dot" aria-hidden="true"></span>
+        <span class="sync-lbl">기기 간 동기화</span>
+      </button>
+      <form id="syncForm" class="sync-form" autocomplete="off" hidden>
+        <input id="syncPw" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="비밀번호"
+               aria-label="동기화 비밀번호" spellcheck="false">
+        <button class="ghost-btn sync-go" type="submit">확인</button>
+      </form>
       <button id="resetBtn" class="ghost-btn" type="button">학습 진도 초기화</button>
       <button id="gSignOut" class="ghost-btn" type="button" hidden>Google 연결 해제</button>
       <button id="lockBtn" class="ghost-btn" type="button">잠그기</button>
@@ -196,6 +205,6 @@
   <div id="scrim" class="scrim" hidden></div>
 </div>
 
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

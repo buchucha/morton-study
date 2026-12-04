@@ -65,7 +65,7 @@
      평문 비밀번호는 어디에도 저장하지 않으며 저장소에는 암호문(data.enc)만 남는다.
      IndexedDB 를 쓸 수 없는 환경(사생활 보호 모드 등)에서는 조용히 실패하고
      예전처럼 매번 비밀번호를 묻는다. */
-  const KEYDB = { name: 'morton.keys.v1', version: 1, store: 'keys', id: 'dataKey' };
+  const KEYDB = { name: 'morton.keys.v1', version: 1, store: 'keys', id: 'dataKey', syncId: 'syncKey' };
 
   function idbOpen() {
     return new Promise((resolve, reject) => {
@@ -96,20 +96,26 @@
     }));
   }
 
-  async function keyStore(key) {
-    try { await idbRun('readwrite', (s) => s.put(key, KEYDB.id)); return true; } catch (e) { return false; }
+  async function idbPut(id, val) {
+    try { await idbRun('readwrite', (s) => s.put(val, id)); return true; } catch (e) { return false; }
   }
-  async function keyLoad() {
-    try { const k = await idbRun('readonly', (s) => s.get(KEYDB.id)); return k || null; } catch (e) { return null; }
+  async function idbGet(id) {
+    try { const v = await idbRun('readonly', (s) => s.get(id)); return v == null ? null : v; } catch (e) { return null; }
   }
-  async function keyDrop() {
-    try { await idbRun('readwrite', (s) => s.delete(KEYDB.id)); return true; } catch (e) { return false; }
+  async function idbDel(id) {
+    try { await idbRun('readwrite', (s) => s.delete(id)); return true; } catch (e) { return false; }
   }
+
+  // data.enc 복호화 키 (decrypt 전용)
+  const keyStore = (key) => idbPut(KEYDB.id, key);
+  const keyLoad = () => idbGet(KEYDB.id);
+  const keyDrop = () => idbDel(KEYDB.id);
 
   /* ── 저장소 ────────────────────────────────────────────── */
   const LS = {
-    done: 'morton.done.v1',
-    bm: 'morton.bookmarks.v1',
+    done: 'morton.done.v1',        // v1 (읽기 전용 · 최초 1회 이전용)
+    bm: 'morton.bookmarks.v1',     // v1 (읽기 전용 · 최초 1회 이전용)
+    prog: 'morton.progress.v2',    // v2: 항목마다 [체크여부, 시각]
     prefs: 'morton.prefs.v1',
     last: 'morton.lastLesson.v1',
     split: 'morton.split.v1'
@@ -117,18 +123,60 @@
   const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
+  /* ── 학습 상태 (완료 · 북마크) ────────────────────────────
+     기기 간 동기화를 위해 항목마다 [1|0, 시각] 을 남긴다.
+       1 = 체크됨, 0 = 해제됨(지움) — 해제도 기록으로 남겨야
+       다른 기기의 옛 기록이 되살아나지 않는다(타임스탬프 병합). */
+  function progLoad() {
+    const saved = load(LS.prog, null);
+    if (saved && saved.v === 2 && saved.done && saved.bm) return { done: saved.done, bm: saved.bm };
+    // v1 → v2: 기존 기록은 시각 0 으로 둔다. 원격의 삭제 기록이 항상 이기고,
+    // 원격에 없는 항목은 그대로 살아남는다(합집합).
+    const done = {}, bm = {};
+    const oldDone = load(LS.done, []);
+    (Array.isArray(oldDone) ? oldDone : []).forEach((id) => { done[id] = [1, 0]; });
+    const oldBm = load(LS.bm, {});
+    Object.keys(oldBm || {}).forEach((lid) => {
+      const arr = Array.isArray(oldBm[lid]) ? oldBm[lid] : [];
+      const m = {};
+      arr.forEach((c) => { m[c] = [1, 0]; });
+      if (Object.keys(m).length) bm[lid] = m;
+    });
+    return { done, bm };
+  }
+
+  function progSave() { save(LS.prog, { v: 2, done: S.prog.done, bm: S.prog.bm }); }
+
+  // 화면에서 쓰기 좋은 모양(Set · 레슨별 인덱스 배열)으로 바꾼다.
+  function progRefresh() {
+    const done = new Set();
+    for (const id in S.prog.done) if (S.prog.done[id] && S.prog.done[id][0]) done.add(id);
+    const bm = {};
+    for (const lid in S.prog.bm) {
+      const m = S.prog.bm[lid] || {};
+      const arr = [];
+      for (const c in m) if (m[c] && m[c][0]) arr.push(Number(c));
+      if (arr.length) bm[lid] = arr.sort((a, b) => a - b);
+    }
+    S.done = done;
+    S.bm = bm;
+  }
+
   /* ── 상태 ──────────────────────────────────────────────── */
   const S = {
     data: null,
     lesson: null,
     active: -1,
-    done: new Set(load(LS.done, [])),
-    bm: load(LS.bm, {}),
+    prog: progLoad(),
+    done: new Set(),
+    bm: {},
     prefs: Object.assign({ showEn: true, player: 'native' }, load(LS.prefs, {})),
     part: 0,
     query: '',
     bmOnly: false
   };
+  progRefresh();
+  progSave();   // v1 → v2 이전 결과를 바로 남겨 둔다
 
   /* ── Google OAuth (Identity Services) ──────────────────── */
   const CLIENT_ID = '944497639514-mbilikgppm98ppuc67scecff4ik3jqf3.apps.googleusercontent.com';
@@ -425,6 +473,7 @@
       const { data, key } = await decryptBundle(pw);
       S.data = data;
       await keyStore(key);   // 다음 방문·새로고침부터는 비밀번호 없이 열린다
+      await syncKeySetup(pw);   // 기기 간 동기화 키도 함께 만들어 둔다
       lockMsg.textContent = '';
       lock.hidden = true;
       app.hidden = false;
@@ -459,6 +508,7 @@
       return false;
     }
     S.data = data;
+    await syncKeyLoad();   // 자동 잠금 해제 기기: 저장해 둔 동기화 키를 함께 꺼낸다
     lockMsg.textContent = '';
     lock.hidden = true;
     app.hidden = false;
@@ -470,11 +520,13 @@
   // 모든 const 선언이 끝난 뒤여야 안전하다.
 
   $('lockBtn').addEventListener('click', () => {
+    flushSync();
     syncStop(true);
     setFullscreen(false);
     openDrawer(false);
     signOut(false);   // Google 토큰도 함께 지운다
     keyDrop();        // 저장한 해제 키를 즉시 삭제 → 새로고침해도 비밀번호를 다시 묻는다
+    syncKeyDrop();    // 동기화 키도 함께 삭제(비밀번호 없이는 원격에 접근하지 않는다)
     S.data = null; S.lesson = null;
     app.hidden = true; lock.hidden = false;
     pwInput.value = ''; lockMsg.textContent = '';
@@ -500,6 +552,7 @@
     const first = S.data.lessons[0];
     const target = (last && S.data.lessons.find((l) => l.id === last)) || first;
     if (target) selectLesson(target.id);
+    startSync();
   }
 
   let bound = false;
@@ -521,6 +574,8 @@
     });
     $('vnBtn').addEventListener('click', () => { const f = noticeAction; if (f) f(); });
     $('vnAlt').addEventListener('click', () => { const f = noticeAlt; if (f) f(); });
+    $('syncChip').addEventListener('click', onSyncChip);
+    if ($('syncForm')) $('syncForm').addEventListener('submit', onSyncEnable);
     $('modeBtn').addEventListener('click', switchMode);
     $('enToggle').addEventListener('click', () => {
       S.prefs.showEn = !S.prefs.showEn;
@@ -584,7 +639,11 @@
     });
     $('resetBtn').addEventListener('click', () => {
       if (!confirm('학습 완료 표시를 모두 지울까요? (북마크는 그대로 남습니다)')) return;
-      S.done.clear(); save(LS.done, []); renderDrawer(); updateProgress(); syncDoneBtn();
+      const t = Date.now();
+      Object.keys(S.prog.done).forEach((id) => { if (S.prog.done[id][0]) S.prog.done[id] = [0, t]; });
+      progSave(); progRefresh(); renderDrawer(); updateProgress(); syncDoneBtn();
+      queueSync();
+      toast('학습 완료 표시를 지웠어요');
     });
     document.addEventListener('keydown', (e) => {
       if (app.hidden) return;
@@ -668,10 +727,7 @@
           tick.title = '학습 완료';
           tick.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            if (S.done.has(l.id)) S.done.delete(l.id); else S.done.add(l.id);
-            save(LS.done, [...S.done]);
-            row.classList.toggle('done');
-            updateProgress(); syncDoneBtn(); renderDrawer();
+            markDone(l.id, !S.done.has(l.id));
           });
           row.appendChild(tick);
           row.addEventListener('click', () => { selectLesson(l.id); openDrawer(false); });
@@ -699,9 +755,18 @@
 
   function toggleDone() {
     if (!S.lesson) return;
-    if (S.done.has(S.lesson.id)) S.done.delete(S.lesson.id); else S.done.add(S.lesson.id);
-    save(LS.done, [...S.done]);
-    updateProgress(); syncDoneBtn(); renderDrawer();
+    markDone(S.lesson.id, !S.done.has(S.lesson.id));
+  }
+
+  // 완료 표시를 바꾸고 저장 → 화면 갱신 → 기기 간 동기화(백그라운드)
+  function markDone(id, on) {
+    S.prog.done[id] = [on ? 1 : 0, Date.now()];
+    progSave();
+    progRefresh();
+    renderDrawer();
+    updateProgress();
+    syncDoneBtn();
+    queueSync();
   }
 
   /* ══ 플레이어 ═══════════════════════════════════════════ */
@@ -1437,15 +1502,298 @@
 
   function toggleBookmark(i) {
     const l = S.lesson; if (!l) return;
-    const arr = new Set(S.bm[l.id] || []);
-    if (arr.has(i)) arr.delete(i); else arr.add(i);
-    S.bm[l.id] = [...arr].sort((a, b) => a - b);
-    save(LS.bm, S.bm);
+    const on = !(S.bm[l.id] || []).includes(i);
+    S.prog.bm[l.id] = S.prog.bm[l.id] || {};
+    S.prog.bm[l.id][i] = [on ? 1 : 0, Date.now()];
+    progSave();
+    progRefresh();
     const row = $('subs').querySelector(`.cue[data-i="${i}"]`);
-    if (row) row.classList.toggle('bookmarked', arr.has(i));
+    if (row) row.classList.toggle('bookmarked', on);
     const star = row && row.querySelector('.star');
-    if (star) star.setAttribute('aria-label', arr.has(i) ? '북마크 해제' : '북마크');
+    if (star) star.setAttribute('aria-label', on ? '북마크 해제' : '북마크');
     if (S.bmOnly) renderSubs();
+    queueSync();
+  }
+
+  /* ══ 기기 간 동기화 ═════════════════════════════════════
+     비밀번호 하나로 폰·PC 가 같은 '완료'·'북마크'를 봅니다.
+       · 비밀번호에서 PBKDF2 로 만든 AES-GCM 키로만 풀리는 암호문만 원격에 남습니다.
+         (비밀번호·평문은 어디로도 보내지 않습니다. 원격에는 암호문만 있습니다.)
+       · 항목마다 [체크여부, 시각] 을 기록하고 더 최신 기록을 채택합니다.
+         해제도 기록이라 다른 기기의 옛 체크가 되살아나지 않습니다.
+       · 원격은 무료 JSON 저장소(mantledb.sh)의 고정 경로 하나입니다.
+     동기화 키를 만들려면 비밀번호가 필요하니, 자동 잠금 해제로 들어온 기기에서는
+     잠금 목록 아래 '동기화 켜기'에 비밀번호를 한 번만 입력하면 됩니다. */
+  const GSK = {
+    url: 'https://mantledb.sh/v2/mrs-9f2ac7d1e4b8c6/state/progress',
+    key: null,
+    state: 'idle',     // idle | off | busy | ok | error | conflict
+    lastOk: 0,
+    inflight: null,
+    timer: 0,
+    started: false
+  };
+
+  function b64FromBytes(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s);
+  }
+  function bytesFromB64(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // 비밀번호 → 동기화 키(AES-GCM, 암호화·복호화 둘 다).
+  // 소금값은 모든 기기에서 같아야 같은 키가 나온다(고정 문자열의 SHA-256).
+  async function deriveSyncKey(pw) {
+    const salt = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('morton.sync.v1')));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+
+  // 비밀번호를 확인한 직후(잠금 해제·동기화 켜기)에만 호출된다.
+  async function syncKeySetup(pw) {
+    try {
+      const k = await deriveSyncKey(pw);
+      GSK.key = k;
+      await idbPut(KEYDB.syncId, k);
+      return true;
+    } catch (e) { return false; }
+  }
+  async function syncKeyLoad() {
+    GSK.key = await idbGet(KEYDB.syncId);
+    return !!GSK.key;
+  }
+  function syncKeyDrop() {
+    GSK.key = null;
+    setSyncState('off');
+    return idbDel(KEYDB.syncId);
+  }
+
+  /* ── 병합 ─────────────────────────────────────────────── */
+  // 더 최신 기록을 쓰되, 시각이 같으면 해제(0) 쪽을 따른다.
+  function pickEntry(a, b) {
+    if (!a) return b ? [b[0], b[1]] : null;
+    if (!b) return [a[0], a[1]];
+    if (a[1] !== b[1]) return a[1] > b[1] ? [a[0], a[1]] : [b[0], b[1]];
+    return [a[0] && b[0] ? 1 : 0, a[1]];
+  }
+
+  function pruneProg(p) {
+    const cutoff = Date.now() - 120 * 864e5;   // 120일 지난 '해제' 기록은 정리
+    for (const id in p.done) {
+      const e = p.done[id];
+      if (!e) { delete p.done[id]; continue; }
+      if (!e[0] && e[1] < cutoff) delete p.done[id];
+    }
+    for (const lid in p.bm) {
+      const m = p.bm[lid] || {};
+      for (const c in m) if (!m[c][0] && m[c][1] < cutoff) delete m[c];
+      if (!Object.keys(m).length) delete p.bm[lid];
+    }
+    return p;
+  }
+
+  function mergeProg(a, b) {
+    const out = { done: {}, bm: {} };
+    const da = a.done || {}, db = b.done || {};
+    for (const id in da) { const e = pickEntry(da[id], db[id]); if (e) out.done[id] = e; }
+    for (const id in db) if (!out.done[id]) out.done[id] = [db[id][0], db[id][1]];
+    const lids = new Set(Object.keys(a.bm || {}).concat(Object.keys(b.bm || {})));
+    lids.forEach((lid) => {
+      const ma = (a.bm && a.bm[lid]) || {}, mb = (b.bm && b.bm[lid]) || {};
+      const m = {};
+      const cues = new Set(Object.keys(ma).concat(Object.keys(mb)));
+      cues.forEach((c) => { const e = pickEntry(ma[c], mb[c]); if (e) m[c] = e; });
+      if (Object.keys(m).length) out.bm[lid] = m;
+    });
+    return pruneProg(out);
+  }
+
+  // 병합 결과가 같은지 빠르게 비교하기 위한 문자열 서명
+  function progSig(p) {
+    const d = Object.keys(p.done).sort().map((k) => k + ':' + p.done[k][0] + ':' + p.done[k][1]).join(',');
+    const b = Object.keys(p.bm).sort().map((lid) => {
+      const m = p.bm[lid];
+      return lid + '{' + Object.keys(m).sort().map((c) => c + ':' + m[c][0] + ':' + m[c][1]).join(',') + '}';
+    }).join(',');
+    return d + '|' + b;
+  }
+
+  /* ── 원격 ─────────────────────────────────────────────── */
+  async function syncPull(key) {
+    const res = await fetch(GSK.url + '?t=' + Date.now(), { cache: 'no-store', headers: { Accept: 'application/json' } });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let box;
+    try { box = await res.json(); } catch (e) { return null; }
+    if (!box || !box.ct || !box.iv) return null;
+    let plain;
+    try {
+      plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytesFromB64(box.iv) }, key, bytesFromB64(box.ct));
+    } catch (e) {
+      const err = new Error('다른 비밀번호로 만든 동기화 기록입니다.');
+      err.code = 'BADKEY';
+      throw err;   // 복호화가 안 되면 원격을 덮어쓰지 않는다
+    }
+    try {
+      const data = JSON.parse(new TextDecoder().decode(plain));
+      if (!data || data.v !== 2) return null;
+      return { done: data.done || {}, bm: data.bm || {} };
+    } catch (e) { return null; }
+  }
+
+  async function syncPush(p, key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const body = JSON.stringify({ v: 2, done: p.done, bm: p.bm });
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(body));
+    const res = await fetch(GSK.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ v: 1, iv: b64FromBytes(iv), ct: b64FromBytes(new Uint8Array(ct)) })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return true;
+  }
+
+  /* ── 동기화 실행 ──────────────────────────────────────── */
+  async function syncOnce() {
+    const key = GSK.key;
+    if (!key) { setSyncState('off'); return; }
+    if (GSK.inflight) return GSK.inflight;
+    setSyncState('busy');
+    const run = (async () => {
+      try {
+        let remote = null;
+        try {
+          remote = await syncPull(key);
+        } catch (e) {
+          setSyncState(e.code === 'BADKEY' ? 'conflict' : 'error');
+          return;
+        }
+        const merged = mergeProg(S.prog, remote || { done: {}, bm: {} });
+        const localSig = progSig(S.prog);
+        const mergedSig = progSig(merged);
+        if (mergedSig !== localSig) {
+          S.prog = merged;
+          progSave();
+          progRefresh();
+          renderDrawer();
+          updateProgress();
+          syncDoneBtn();
+          if (S.lesson) renderSubs();
+        }
+        if (!remote || mergedSig !== progSig(remote)) await syncPush(merged, key);
+        GSK.lastOk = Date.now();
+        setSyncState('ok');
+      } catch (e) {
+        setSyncState('error');
+      }
+    })();
+    GSK.inflight = run;
+    try { await run; } finally { GSK.inflight = null; }
+  }
+
+  function queueSync(delay) {
+    if (!GSK.key) return;
+    clearTimeout(GSK.timer);
+    GSK.timer = setTimeout(() => { syncOnce(); }, delay == null ? 700 : delay);
+  }
+
+  // 잠그기 직전: 대기 중인 변경을 한 번 밀어 보낸다(실패해도 잠금은 그대로 진행).
+  function flushSync() {
+    clearTimeout(GSK.timer);
+    if (!GSK.key) return Promise.resolve();
+    return syncOnce().catch(() => {});
+  }
+
+  /* ── 상태 표시 ────────────────────────────────────────── */
+  function setSyncState(st) {
+    GSK.state = st;
+    const chip = $('syncChip');
+    if (!chip) return;
+    chip.dataset.state = st;
+    const lbl = chip.querySelector('.sync-lbl');
+    let text = '기기 간 동기화';
+    if (st === 'off') text = '동기화 켜기 · 비밀번호 한 번';
+    else if (st === 'busy') text = '동기화 중…';
+    else if (st === 'error') text = '동기화 실패 · 다시 시도';
+    else if (st === 'conflict') text = '다른 비밀번호 기록이 있음';
+    else if (st === 'ok') {
+      const d = new Date(GSK.lastOk || Date.now());
+      text = '기기 간 동기화됨 · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+    if (lbl) lbl.textContent = text;
+    chip.title = st === 'off'
+      ? '비밀번호를 한 번 넣으면 폰·PC 의 완료 표시와 북마크가 함께 맞춰집니다'
+      : '완료 표시·북마크를 다른 기기와 맞춥니다 (눌러서 지금 동기화)';
+    if (st !== 'off' && $('syncForm')) $('syncForm').hidden = true;
+  }
+
+  function onSyncChip() {
+    if (GSK.state === 'conflict') {
+      if (!confirm('다른 비밀번호로 만든 동기화 기록이 있어요.\n이 기기의 완료·북마크로 덮어쓸까요?')) return;
+      (async () => {
+        try {
+          await syncPush(mergeProg(S.prog, { done: {}, bm: {} }), GSK.key);
+          GSK.lastOk = Date.now();
+          setSyncState('ok');
+          toast('이 기기 기록으로 동기화했어요');
+        } catch (e) { setSyncState('error'); }
+      })();
+      return;
+    }
+    if (!GSK.key) {
+      const f = $('syncForm');
+      if (!f) return;
+      f.hidden = !f.hidden;
+      if (!f.hidden) { const i = $('syncPw'); if (i) i.focus(); }
+      return;
+    }
+    syncOnce().then(() => { if (GSK.state === 'ok') toast('동기화했어요'); });
+  }
+
+  // 자동 잠금 해제로 들어온 기기에서 동기화를 처음 켜는 곳(비밀번호 1회).
+  async function onSyncEnable(ev) {
+    ev.preventDefault();
+    const inp = $('syncPw');
+    const pw = inp ? inp.value.trim() : '';
+    if (!pw) return;
+    try {
+      await decryptBundle(pw);   // data.enc 로 비밀번호가 맞는지 먼저 확인
+    } catch (e) {
+      toast('비밀번호가 맞지 않습니다');
+      if (inp) { inp.value = ''; inp.focus(); }
+      return;
+    }
+    const ok = await syncKeySetup(pw);
+    if (inp) inp.value = '';
+    if ($('syncForm')) $('syncForm').hidden = true;
+    if (!ok) { toast('동기화를 켜지 못했습니다'); return; }
+    toast('기기 간 동기화를 켰어요');
+    setSyncState('busy');
+    syncOnce();
+  }
+
+  /* ── 시작 · 트리거 ────────────────────────────────────── */
+  function startSync() {
+    if (!GSK.key) setSyncState('off');
+    syncOnce();
+    if (GSK.started) return;
+    GSK.started = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && GSK.key) queueSync(400);
+    });
+    window.addEventListener('focus', () => { if (GSK.key) queueSync(600); });
+    window.addEventListener('online', () => { if (GSK.key) queueSync(300); });
   }
 
   /* ── 데스크톱 분할 리사이저 ──────────────────────────────
