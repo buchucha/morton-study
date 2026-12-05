@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>selftest</title>
+<style>body{font:14px/1.5 system-ui,sans-serif;background:#09090b;color:#e4e4e7;padding:24px}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+<pre id="out">running…</pre>
+<script>
+(async () => {
+  const out = document.getElementById('out');
+  const log = [];
+  const q = new URLSearchParams(location.search);
+
+  function idbOpen(name, version, upgrade) {
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.open(name, version);
+      r.onupgradeneeded = () => upgrade && upgrade(r.result);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  }
+  async function keyOp(mode, fn) {
+    const db = await idbOpen('morton.keys.v1', 1, (d) => { if (!d.objectStoreNames.contains('keys')) d.createObjectStore('keys'); });
+    const done = await new Promise((resolve, reject) => {
+      const tx = db.transaction('keys', mode);
+      fn(tx.objectStore('keys'));
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return done;
+  }
+
+  try {
+    if (q.get('drop') === 'sync') {
+      await keyOp('readwrite', (s) => s.delete('syncKey'));
+      log.push('dropped syncKey');
+    }
+    if (q.get('seed')) {
+      const ts = Number(q.get('ts')) || Date.now();
+      const id = q.get('seed');
+      localStorage.setItem('morton.progress.v2', JSON.stringify({
+        v: 2, done: { [id]: [1, ts] }, bm: { [id]: { 1: [1, ts] } }
+      }));
+      log.push('seeded progress for ' + id);
+    }
+    if (q.get('clean') === '1') {
+      localStorage.removeItem('morton.progress.v2');
+      localStorage.removeItem('morton.done.v1');
+      localStorage.removeItem('morton.bookmarks.v1');
+      await keyOp('readwrite', (s) => { s.delete('syncKey'); s.delete('dataKey'); });
+      log.push('cleaned localStorage + keys');
+    }
+    await new Promise((resolve) => {
+      const dbReq = indexedDB.open('morton.keys.v1');
+      dbReq.onsuccess = () => {
+        const db = dbReq.result;
+        const tx = db.transaction('keys', 'readonly');
+        const s = tx.objectStore('keys');
+        const ids = ['dataKey', 'syncKey'];
+        const found = [];
+        let left = ids.length;
+        ids.forEach((id) => {
+          const g = s.get(id);
+          g.onsuccess = () => {
+            found.push(id + '=' + (g.result ? (g.result.type || 'cryptokey') : '없음'));
+            if (--left === 0) { log.push('keys: ' + found.join(', ')); resolve(); }
+          };
+          g.onerror = () => { if (--left === 0) resolve(); };
+        });
+        tx.oncomplete = () => db.close();
+        if (!ids.length) resolve();
+        setTimeout(() => { try { db.close(); } catch (e) {} resolve(); }, 1500);
+      };
+      dbReq.onerror = () => resolve();
+    });
+    log.push('progress: ' + (localStorage.getItem('morton.progress.v2') || '없음'));
+  } catch (e) {
+    log.push('ERROR ' + (e && e.message));
+  }
+  out.textContent = log.join('\n');
+  document.title = 'selftest done';
+})();
+</script>
+</body>
+</html>
