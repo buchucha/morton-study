@@ -507,8 +507,21 @@
       lockMsg.textContent = '';
       return false;
     }
+    // 동기화 키까지 있어야 비밀번호 없이 바로 연다.
+    // 동기화 키가 없으면 여기서 멈추고 잠금 화면을 보여 준다 — 그래야 기존 기기의
+    // 완료 표시·북마크가 비밀번호 한 번으로 원격에 올라가기 시작한다.
+    // (dataKey·완료 표시는 지우지 않는다. 비밀번호를 넣으면 그대로 살아 있다.)
+    const synced = await syncKeyLoad();
+    if (!synced) {
+      S.data = null;
+      lock.hidden = false;
+      app.hidden = true;
+      lockMsg.textContent = '기기 간 동기화를 켜기 위해 비밀번호를 한 번만 입력해 주세요.';
+      pwInput.value = '';
+      pwInput.focus();
+      return false;
+    }
     S.data = data;
-    await syncKeyLoad();   // 자동 잠금 해제 기기: 저장해 둔 동기화 키를 함께 꺼낸다
     lockMsg.textContent = '';
     lock.hidden = true;
     app.hidden = false;
